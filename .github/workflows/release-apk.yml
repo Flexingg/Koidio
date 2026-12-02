@@ -55,10 +55,13 @@ jobs:
           echo "version_code=${VERSION_CODE}" >> "$GITHUB_OUTPUT"
 
       - name: Decode persistent Android release keystore
-        if: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' }}
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
         run: |
-          echo "${{ secrets.ANDROID_KEYSTORE_BASE64 }}" | base64 -d > "${RUNNER_TEMP}/koidio-release.jks"
-          echo "KOIDIO_KEYSTORE_PATH=${RUNNER_TEMP}/koidio-release.jks" >> "$GITHUB_ENV"
+          if [[ -n "${ANDROID_KEYSTORE_BASE64}" ]]; then
+            echo "${ANDROID_KEYSTORE_BASE64}" | base64 -d > "${RUNNER_TEMP}/koidio-release.jks"
+            echo "KOIDIO_KEYSTORE_PATH=${RUNNER_TEMP}/koidio-release.jks" >> "$GITHUB_ENV"
+          fi
 
       - name: Run unit tests
         run: ./gradlew testDebugUnitTest
