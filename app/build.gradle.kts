@@ -5,6 +5,22 @@ plugins {
     alias(libs.plugins.kotlin.serialization)
 }
 
+val releaseKeystorePath: String? = System.getenv("KOIDIO_KEYSTORE_PATH")
+    ?: project.findProperty("KOIDIO_KEYSTORE_PATH") as? String
+val releaseKeystorePassword: String? = System.getenv("KOIDIO_KEYSTORE_PASSWORD")
+    ?: project.findProperty("KOIDIO_KEYSTORE_PASSWORD") as? String
+val releaseKeyAlias: String? = System.getenv("KOIDIO_KEY_ALIAS")
+    ?: project.findProperty("KOIDIO_KEY_ALIAS") as? String
+val releaseKeyPassword: String? = System.getenv("KOIDIO_KEY_PASSWORD")
+    ?: project.findProperty("KOIDIO_KEY_PASSWORD") as? String
+val hasReleaseSigning = !releaseKeystorePath.isNullOrBlank() &&
+    !releaseKeystorePassword.isNullOrBlank() &&
+    !releaseKeyAlias.isNullOrBlank() &&
+    !releaseKeyPassword.isNullOrBlank()
+
+val resolvedVersionCode = (project.findProperty("versionCode") as? String)?.toIntOrNull() ?: 2
+val resolvedVersionName = (project.findProperty("versionName") as? String)?.takeIf { it.isNotBlank() } ?: "1.1.0"
+
 android {
     namespace = "com.koidio.app"
     compileSdk = 35
@@ -13,15 +29,29 @@ android {
         applicationId = "com.koidio.app"
         minSdk = 28
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = resolvedVersionCode
+        versionName = resolvedVersionName
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+    }
+
+    signingConfigs {
+        if (hasReleaseSigning) {
+            create("release") {
+                storeFile = file(releaseKeystorePath!!)
+                storePassword = releaseKeystorePassword
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPassword
+            }
+        }
     }
 
     buildTypes {
         release {
             isMinifyEnabled = false
+            if (hasReleaseSigning) {
+                signingConfig = signingConfigs.getByName("release")
+            }
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"

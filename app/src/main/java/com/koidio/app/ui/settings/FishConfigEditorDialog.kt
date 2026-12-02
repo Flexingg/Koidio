@@ -1,11 +1,17 @@
 package com.koidio.app.ui.settings
 
-import androidx.compose.animation.core.Spring
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -28,7 +34,6 @@ import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
@@ -57,6 +62,9 @@ import com.koidio.app.model.FishConfig
 import com.koidio.app.model.HealthMetricType
 import com.koidio.app.model.KoiColorPresets
 import com.koidio.app.model.KoiPattern
+import com.koidio.app.ui.theme.ExpressiveScallopShape
+import com.koidio.app.ui.theme.ExpressiveSprings
+import com.koidio.app.ui.theme.bouncyClickable
 
 @OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
@@ -89,6 +97,7 @@ fun FishConfigEditorDialog(
     var deadlineMinute by remember(initialConfig) { mutableIntStateOf(initialConfig.dieRule.deadlineMinute) }
 
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val scallopShape = remember { ExpressiveScallopShape(lobes = 8, depthFraction = 0.11f) }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -104,17 +113,17 @@ fun FishConfigEditorDialog(
                 .padding(bottom = 32.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            // Expressive Header with live fish color preview
+            // Expressive Scalloped Header
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(14.dp)
             ) {
                 Box(
                     modifier = Modifier
-                        .size(48.dp)
-                        .clip(CircleShape)
+                        .size(54.dp)
+                        .clip(scallopShape)
                         .background(Color(primaryArgb))
-                        .border(3.dp, Color(accentArgb), CircleShape)
+                        .border(3.dp, Color(accentArgb), scallopShape)
                 )
                 Column {
                     Text(
@@ -123,17 +132,17 @@ fun FishConfigEditorDialog(
                         fontWeight = FontWeight.ExtraBold
                     )
                     Text(
-                        text = "Appearance, sleep/thrive points & die rules",
+                        text = "Color, pixel pattern, wake/thrive & die rules",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
             }
 
-            // Section 1: Name, Color, Pattern
+            // Section 1: Name, Bouncy Scalloped Color Swatches, Morphing Pattern Pills
             Surface(
                 color = MaterialTheme.colorScheme.surfaceContainer,
-                shape = RoundedCornerShape(26.dp),
+                shape = RoundedCornerShape(28.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(
@@ -144,7 +153,7 @@ fun FishConfigEditorDialog(
                         value = fishName,
                         onValueChange = { fishName = it },
                         label = { Text("Fish Name") },
-                        shape = RoundedCornerShape(18.dp),
+                        shape = RoundedCornerShape(20.dp),
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -161,35 +170,38 @@ fun FishConfigEditorDialog(
                         KoiColorPresets.palette.forEach { preset ->
                             val selected = preset.primaryArgb == primaryArgb
                             val scale by animateFloatAsState(
-                                targetValue = if (selected) 1.15f else 1.0f,
-                                animationSpec = spring(
-                                    dampingRatio = Spring.DampingRatioMediumBouncy,
-                                    stiffness = Spring.StiffnessMedium
-                                ),
+                                targetValue = if (selected) 1.20f else 0.96f,
+                                animationSpec = ExpressiveSprings.bouncySpatial(),
                                 label = "swatchScale"
                             )
+                            val swatchShape = if (selected) scallopShape else CircleShape
+
                             Box(
                                 contentAlignment = Alignment.Center,
                                 modifier = Modifier
-                                    .size(40.dp)
+                                    .size(44.dp)
                                     .scale(scale)
-                                    .clip(CircleShape)
+                                    .clip(swatchShape)
                                     .background(Color(preset.primaryArgb))
                                     .border(
                                         width = if (selected) 3.dp else 1.5.dp,
                                         color = if (selected) Color.White else Color(preset.accentArgb).copy(alpha = 0.5f),
-                                        shape = CircleShape
+                                        shape = swatchShape
                                     )
-                                    .clickable {
+                                    .bouncyClickable {
                                         primaryArgb = preset.primaryArgb
                                         accentArgb = preset.accentArgb
                                     }
                             ) {
-                                if (selected) {
+                                androidx.compose.animation.AnimatedVisibility(
+                                    visible = selected,
+                                    enter = scaleIn(animationSpec = ExpressiveSprings.bouncySpatial()) + fadeIn(),
+                                    exit = scaleOut() + fadeOut()
+                                ) {
                                     Icon(
                                         imageVector = Icons.Rounded.Check,
                                         contentDescription = "Selected",
-                                        tint = Color.Black.copy(alpha = 0.8f),
+                                        tint = Color.Black.copy(alpha = 0.85f),
                                         modifier = Modifier.size(18.dp)
                                     )
                                 }
@@ -198,30 +210,29 @@ fun FishConfigEditorDialog(
                     }
 
                     Text(
-                        text = "Scale Pattern",
+                        text = "Pixel Scale Pattern",
                         style = MaterialTheme.typography.labelLarge,
                         color = MaterialTheme.colorScheme.primary
                     )
                     FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         KoiPattern.entries.forEach { p ->
-                            FilterChip(
+                            ExpressiveBouncyChip(
+                                label = p.label,
                                 selected = pattern == p,
-                                onClick = { pattern = p },
-                                shape = CircleShape,
-                                label = { Text(p.label, fontWeight = FontWeight.SemiBold) }
+                                onClick = { pattern = p }
                             )
                         }
                     }
                 }
             }
 
-            // Section 2: Sleep / Thrive / Goal Thresholds
+            // Section 2: Vitality Points
             Surface(
                 color = MaterialTheme.colorScheme.surfaceContainer,
-                shape = RoundedCornerShape(26.dp),
+                shape = RoundedCornerShape(28.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(
@@ -238,7 +249,7 @@ fun FishConfigEditorDialog(
                         onValueChange = { sleepText = it },
                         label = { Text("Sleep / Wake Point ($unit)") },
                         supportingText = { Text("Below this value, fish sleeps on the pond floor") },
-                        shape = RoundedCornerShape(18.dp),
+                        shape = RoundedCornerShape(20.dp),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
@@ -248,7 +259,7 @@ fun FishConfigEditorDialog(
                         onValueChange = { thriveText = it },
                         label = { Text("Thrive Point ($unit)") },
                         supportingText = { Text("At or above this value, fish glows & sparkles") },
-                        shape = RoundedCornerShape(18.dp),
+                        shape = RoundedCornerShape(20.dp),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
@@ -257,7 +268,7 @@ fun FishConfigEditorDialog(
                         value = goalText,
                         onValueChange = { goalText = it },
                         label = { Text("Ultimate Daily Goal ($unit)") },
-                        shape = RoundedCornerShape(18.dp),
+                        shape = RoundedCornerShape(20.dp),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
@@ -265,11 +276,13 @@ fun FishConfigEditorDialog(
                 }
             }
 
-            // Section 3: Die Point Rule
+            // Section 3: Die Point Rule (bouncy animated content size!)
             Surface(
                 color = MaterialTheme.colorScheme.surfaceContainer,
-                shape = RoundedCornerShape(26.dp),
-                modifier = Modifier.fillMaxWidth()
+                shape = RoundedCornerShape(28.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .animateContentSize(animationSpec = ExpressiveSprings.gentleBouncy())
             ) {
                 Column(
                     modifier = Modifier.padding(18.dp),
@@ -282,14 +295,13 @@ fun FishConfigEditorDialog(
                     )
                     FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         DieRuleMode.entries.forEach { mode ->
-                            FilterChip(
+                            ExpressiveBouncyChip(
+                                label = mode.label,
                                 selected = dieMode == mode,
-                                onClick = { dieMode = mode },
-                                shape = CircleShape,
-                                label = { Text(mode.label, fontWeight = FontWeight.SemiBold) }
+                                onClick = { dieMode = mode }
                             )
                         }
                     }
@@ -300,7 +312,7 @@ fun FishConfigEditorDialog(
                             onValueChange = { overText = it },
                             label = { Text("Overdo Ceiling ($unit)") },
                             supportingText = { Text("Fish flops upside-down with red X eyes if ≥ this") },
-                            shape = RoundedCornerShape(18.dp),
+                            shape = RoundedCornerShape(20.dp),
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth()
@@ -313,7 +325,7 @@ fun FishConfigEditorDialog(
                             onValueChange = { underText = it },
                             label = { Text("Minimum Required ($unit)") },
                             supportingText = { Text("Fish dies if below this after the deadline") },
-                            shape = RoundedCornerShape(18.dp),
+                            shape = RoundedCornerShape(20.dp),
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth()
@@ -332,7 +344,7 @@ fun FishConfigEditorDialog(
                             Text(
                                 text = "Deadline Time",
                                 style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.Bold
+                                fontWeight = FontWeight.ExtraBold
                             )
                             Surface(
                                 shape = CircleShape,
@@ -412,6 +424,58 @@ fun FishConfigEditorDialog(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun ExpressiveBouncyChip(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit
+) {
+    val cornerRadius by animateDpAsState(
+        targetValue = if (selected) 12.dp else 24.dp,
+        animationSpec = ExpressiveSprings.bouncyShape(),
+        label = "chipCorner"
+    )
+    val scale by animateFloatAsState(
+        targetValue = if (selected) 1.05f else 0.97f,
+        animationSpec = ExpressiveSprings.bouncySpatial(),
+        label = "chipScale"
+    )
+    val bgColor by animateColorAsState(
+        targetValue = if (selected) {
+            MaterialTheme.colorScheme.primaryContainer
+        } else {
+            MaterialTheme.colorScheme.surfaceContainerHighest
+        },
+        label = "chipBg"
+    )
+    val textColor by animateColorAsState(
+        targetValue = if (selected) {
+            MaterialTheme.colorScheme.onPrimaryContainer
+        } else {
+            MaterialTheme.colorScheme.onSurfaceVariant
+        },
+        label = "chipText"
+    )
+
+    Surface(
+        color = bgColor,
+        shape = RoundedCornerShape(cornerRadius),
+        border = if (selected) BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary) else null,
+        modifier = Modifier
+            .scale(scale)
+            .clip(RoundedCornerShape(cornerRadius))
+            .bouncyClickable(onClick = onClick)
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.Bold,
+            color = textColor,
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp)
+        )
     }
 }
 

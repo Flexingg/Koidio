@@ -17,11 +17,9 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.DrawScope
-import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
@@ -33,9 +31,9 @@ import com.koidio.app.model.PondHarmonyStats
 import com.koidio.app.model.PondSettings
 import com.koidio.app.model.PondTheme
 import com.koidio.app.ui.pond.KoiFishRenderer.drawKoiFish
-import kotlin.math.PI
-import kotlin.math.atan2
+import kotlin.math.abs
 import kotlin.math.cos
+import kotlin.math.floor
 import kotlin.math.hypot
 import kotlin.math.sin
 
@@ -52,6 +50,30 @@ private data class WaterRipple(
     val createdAtSec: Float
 )
 
+// 11x11 pixel-art notched lily pad sprite
+private val PIXEL_LILY_PAD = arrayOf(
+    "...OOOOO...",
+    ".OOGGGGGOO.",
+    ".OGHGGGGGO.",
+    "OGHGGGGGGGO",
+    "OGGGGG..OOO",
+    "OGGGG......",
+    "OGGGGG..OOO",
+    "OGGGGGGGGGO",
+    ".OGGGGGSGO.",
+    ".OOGGGSSOO.",
+    "...OOOOO..."
+)
+
+// 7x5 pixel-art lotus bloom sprite
+private val PIXEL_LOTUS = arrayOf(
+    "..P.P..",
+    ".PPPPP.",
+    "PPPYPPP",
+    ".PPPPP.",
+    "..PPP.."
+)
+
 @Composable
 fun KoiPondCanvas(
     fishList: List<FishSnapshot>,
@@ -65,7 +87,6 @@ fun KoiPondCanvas(
     val motionMap = remember { mutableStateMapOf<HealthMetricType, FishMotionState>() }
     val ripples = remember { mutableStateListOf<WaterRipple>() }
 
-    // Frame-based smooth physics loop
     LaunchedEffect(fishList, settings.animationSpeed) {
         var lastNanos = 0L
         while (true) {
@@ -90,9 +111,7 @@ fun KoiPondCanvas(
                         timeSec = timeSec
                     )
                 }
-
-                // Prune completed water ripples
-                ripples.removeAll { (timeSec - it.createdAtSec) > 1.8f }
+                ripples.removeAll { (timeSec - it.createdAtSec) > 1.5f }
             }
         }
     }
@@ -100,19 +119,22 @@ fun KoiPondCanvas(
     val labelPaint = remember {
         android.graphics.Paint().apply {
             isAntiAlias = true
-            textSize = 28f
+            typeface = android.graphics.Typeface.MONOSPACE
+            isFakeBoldText = true
+            textSize = 27f
             textAlign = android.graphics.Paint.Align.CENTER
             color = android.graphics.Color.WHITE
-            setShadowLayer(6f, 0f, 2f, android.graphics.Color.argb(180, 0, 0, 0))
+            setShadowLayer(4f, 2f, 2f, android.graphics.Color.argb(220, 0, 0, 0))
         }
     }
     val subLabelPaint = remember {
         android.graphics.Paint().apply {
             isAntiAlias = true
-            textSize = 23f
+            typeface = android.graphics.Typeface.MONOSPACE
+            textSize = 22f
             textAlign = android.graphics.Paint.Align.CENTER
-            color = android.graphics.Color.argb(220, 200, 240, 245)
-            setShadowLayer(5f, 0f, 2f, android.graphics.Color.argb(180, 0, 0, 0))
+            color = android.graphics.Color.argb(235, 195, 244, 248)
+            setShadowLayer(4f, 2f, 2f, android.graphics.Color.argb(220, 0, 0, 0))
         }
     }
 
@@ -122,10 +144,9 @@ fun KoiPondCanvas(
             .onSizeChanged { canvasSize = it }
             .pointerInput(fishList) {
                 detectTapGestures { tapOffset ->
-                    // Check if user tapped a fish
                     val hit = fishList.firstOrNull { fish ->
                         val motion = motionMap[fish.config.metric] ?: return@firstOrNull false
-                        hypot(tapOffset.x - motion.x, tapOffset.y - motion.y) <= 78f
+                        hypot(tapOffset.x - motion.x, tapOffset.y - motion.y) <= 84f
                     }
                     ripples.add(WaterRipple(center = tapOffset, createdAtSec = timeSec))
                     if (hit != null) {
@@ -137,13 +158,13 @@ fun KoiPondCanvas(
         Canvas(modifier = Modifier.fillMaxSize()) {
             val theme = settings.pondTheme
 
-            // 1. Pond water depth gradient
-            drawPondWaterBackground(theme = theme, clarity = harmonyStats.waterClarity, timeSec = timeSec)
+            // 1. Stepped pixel-banded water with retro checkerboard dither seams
+            drawPixelWaterBands(theme = theme, clarity = harmonyStats.waterClarity, timeSec = timeSec)
 
-            // 2. River pebbles along the pond floor
-            drawPondFloorPebbles(theme = theme)
+            // 2. Pixelated river stones along the pond floor
+            drawPixelPondFloorPebbles(theme = theme)
 
-            // 3. Sleeping fish first (resting on the pond floor)
+            // 3. Sleeping fish resting on the pond floor
             val sleepingFish = fishList.filter { it.vitalState == FishVitalState.SLEEPING }
             val activeFish = fishList.filter {
                 it.vitalState == FishVitalState.SWIMMING || it.vitalState == FishVitalState.THRIVING
@@ -151,25 +172,25 @@ fun KoiPondCanvas(
             val deadFish = fishList.filter { it.vitalState == FishVitalState.DEAD }
 
             for (fish in sleepingFish) {
-                drawManagedFish(fish, motionMap[fish.config.metric], timeSec, settings, labelPaint, subLabelPaint)
+                drawManagedPixelFish(fish, motionMap[fish.config.metric], timeSec, settings, labelPaint, subLabelPaint)
             }
 
             // 4. Mid-water swimming and thriving fish
             for (fish in activeFish) {
-                drawManagedFish(fish, motionMap[fish.config.metric], timeSec, settings, labelPaint, subLabelPaint)
+                drawManagedPixelFish(fish, motionMap[fish.config.metric], timeSec, settings, labelPaint, subLabelPaint)
             }
 
-            // 5. Water surface shimmer & tap ripples
-            drawSurfaceRipples(ripples = ripples, timeSec = timeSec)
+            // 5. Expanding blocky pixel tap ripples
+            drawPixelRipples(ripples = ripples, timeSec = timeSec)
 
-            // 6. Dead fish floating at the very top of the pond (upside down with red X eyes)
+            // 6. Dead fish floating belly-up at the top of the pond with red pixel X eyes
             for (fish in deadFish) {
-                drawManagedFish(fish, motionMap[fish.config.metric], timeSec, settings, labelPaint, subLabelPaint)
+                drawManagedPixelFish(fish, motionMap[fish.config.metric], timeSec, settings, labelPaint, subLabelPaint)
             }
 
-            // 7. Lily pads & lotus blooms (grow in count with long-term pond harmony!)
+            // 7. Pixel-art lily pads & lotus blooms
             if (settings.showLilyPads) {
-                drawLilyPadsAndLotuses(
+                drawPixelLilyPads(
                     theme = theme,
                     lilyPadCount = harmonyStats.lilyPadCount,
                     lotusCount = harmonyStats.lotusBloomCount,
@@ -177,9 +198,9 @@ fun KoiPondCanvas(
                 )
             }
 
-            // 8. Drifting floating petals
+            // 8. Square drifting pixel petals
             if (settings.showFloatingPetals) {
-                drawFloatingPetals(theme = theme, timeSec = timeSec)
+                drawPixelPetals(theme = theme, timeSec = timeSec)
             }
         }
     }
@@ -193,50 +214,45 @@ private fun updateFishPhysics(
     dt: Float,
     timeSec: Float
 ) {
-    val marginX = 76f
+    val marginX = 82f
     fishList.forEachIndexed { index, fish ->
         val metric = fish.config.metric
         val state = motionMap.getOrPut(metric) {
-            val seed = (index + 1) * 1.37f
-            val startX = marginX + ((index * 173f) % (width - marginX * 2f).coerceAtLeast(10f))
+            val seed = (index + 1) * 1.41f
+            val startX = marginX + ((index * 181f) % (width - marginX * 2f).coerceAtLeast(10f))
             val startY = when (fish.vitalState) {
-                FishVitalState.SLEEPING -> height * (0.80f + (index % 3) * 0.035f)
-                FishVitalState.DEAD -> height * (0.12f + (index % 3) * 0.025f)
-                else -> height * (0.28f + ((index * 0.13f) % 0.42f))
+                FishVitalState.SLEEPING -> height * (0.76f + (index % 3) * 0.03f)
+                FishVitalState.DEAD -> height * (0.14f + (index % 3) * 0.025f)
+                else -> height * (0.28f + ((index * 0.12f) % 0.38f))
             }
             val dir = if (index % 2 == 0) 1f else -1f
             FishMotionState(
                 x = startX,
                 y = startY,
-                vx = dir * (52f + (index % 3) * 14f),
-                vy = sin(seed) * 16f,
+                vx = dir * (48f + (index % 3) * 14f),
+                vy = sin(seed) * 14f,
                 phaseOffset = seed
             )
         }
 
         when (fish.vitalState) {
             FishVitalState.SLEEPING -> {
-                // Sink gently to pond bottom and rest calmly
-                val targetY = height * (0.82f + (index % 3) * 0.03f)
-                state.y += (targetY - state.y) * (dt * 1.8f)
-                state.vx *= (1f - dt * 1.5f).coerceAtLeast(0.2f)
-                if (kotlin.math.abs(state.vx) < 4f) {
-                    state.vx = if (state.vx >= 0f) 4f else -4f
-                }
+                val targetY = height * (0.76f + (index % 3) * 0.028f)
+                state.y += (targetY - state.y) * (dt * 2.0f)
+                state.vx *= (1f - dt * 1.8f).coerceAtLeast(0.2f)
+                if (abs(state.vx) < 3f) state.vx = if (state.vx >= 0f) 3f else -3f
                 state.x += state.vx * dt
-                state.vy = sin(timeSec * 0.8f + state.phaseOffset) * 2f
+                state.vy = 0f
             }
             FishVitalState.DEAD -> {
-                // Float up to the top of the pond and drift slowly belly-up
-                val targetY = height * (0.11f + (index % 3) * 0.028f)
+                val targetY = height * (0.14f + (index % 3) * 0.026f)
                 state.y += (targetY - state.y) * (dt * 2.2f)
-                val driftVx = sin(timeSec * 0.35f + state.phaseOffset) * 10f
-                state.x += driftVx * dt
-                state.vy = sin(timeSec * 1.1f + state.phaseOffset) * 3f
+                state.x += sin(timeSec * 0.4f + state.phaseOffset) * 8f * dt
+                state.vy = sin(timeSec * 1.0f + state.phaseOffset) * 2f
             }
             FishVitalState.THRIVING -> {
-                val targetSpeed = 84f + (index % 3) * 12f
-                val wander = sin(timeSec * 0.9f + state.phaseOffset) * 28f
+                val targetSpeed = 80f + (index % 3) * 12f
+                val wander = sin(timeSec * 0.9f + state.phaseOffset) * 24f
                 state.vy += (wander - state.vy) * dt * 1.2f
                 val speed = hypot(state.vx, state.vy).coerceAtLeast(1f)
                 val scale = targetSpeed / speed
@@ -245,19 +261,19 @@ private fun updateFishPhysics(
                 state.x += state.vx * dt
                 state.y += state.vy * dt
 
-                val minY = height * 0.22f
-                val maxY = height * 0.72f
+                val minY = height * 0.24f
+                val maxY = height * 0.68f
                 if (state.y < minY) {
                     state.y = minY
-                    state.vy = kotlin.math.abs(state.vy) * 0.8f
+                    state.vy = abs(state.vy) * 0.8f
                 } else if (state.y > maxY) {
                     state.y = maxY
-                    state.vy = -kotlin.math.abs(state.vy) * 0.8f
+                    state.vy = -abs(state.vy) * 0.8f
                 }
             }
             FishVitalState.SWIMMING -> {
-                val targetSpeed = 58f + (index % 3) * 10f
-                val wander = sin(timeSec * 0.65f + state.phaseOffset) * 20f
+                val targetSpeed = 54f + (index % 3) * 10f
+                val wander = sin(timeSec * 0.65f + state.phaseOffset) * 18f
                 state.vy += (wander - state.vy) * dt * 1.0f
                 val speed = hypot(state.vx, state.vy).coerceAtLeast(1f)
                 val scale = targetSpeed / speed
@@ -266,30 +282,29 @@ private fun updateFishPhysics(
                 state.x += state.vx * dt
                 state.y += state.vy * dt
 
-                val minY = height * 0.25f
-                val maxY = height * 0.74f
+                val minY = height * 0.26f
+                val maxY = height * 0.70f
                 if (state.y < minY) {
                     state.y = minY
-                    state.vy = kotlin.math.abs(state.vy) * 0.8f
+                    state.vy = abs(state.vy) * 0.8f
                 } else if (state.y > maxY) {
                     state.y = maxY
-                    state.vy = -kotlin.math.abs(state.vy) * 0.8f
+                    state.vy = -abs(state.vy) * 0.8f
                 }
             }
         }
 
-        // Soft bounce on horizontal walls
         if (state.x < marginX) {
             state.x = marginX
-            state.vx = kotlin.math.abs(state.vx).coerceAtLeast(18f)
+            state.vx = abs(state.vx).coerceAtLeast(18f)
         } else if (state.x > width - marginX) {
             state.x = width - marginX
-            state.vx = -kotlin.math.abs(state.vx).coerceAtLeast(18f)
+            state.vx = -abs(state.vx).coerceAtLeast(18f)
         }
     }
 }
 
-private fun DrawScope.drawManagedFish(
+private fun DrawScope.drawManagedPixelFish(
     fish: FishSnapshot,
     motion: FishMotionState?,
     timeSec: Float,
@@ -299,14 +314,11 @@ private fun DrawScope.drawManagedFish(
 ) {
     if (motion == null) return
     val facingRight = motion.vx >= 0f
-    val rawAngle = atan2(motion.vy.toDouble(), kotlin.math.abs(motion.vx).toDouble()) * (180.0 / PI)
-    val tilt = rawAngle.toFloat().coerceIn(-24f, 24f) * (if (facingRight) 1f else -1f)
 
     drawKoiFish(
         snapshot = fish,
         center = Offset(motion.x, motion.y),
         facingRight = facingRight,
-        tiltDegrees = tilt,
         timeSec = timeSec,
         phaseOffset = motion.phaseOffset
     )
@@ -317,12 +329,12 @@ private fun DrawScope.drawManagedFish(
         } else null
         val valText = fish.config.metric.formatValue(fish.currentValue, unitOverride)
         val stateSuffix = when (fish.vitalState) {
-            FishVitalState.SLEEPING -> " · Zzz"
+            FishVitalState.SLEEPING -> " Zzz"
             FishVitalState.THRIVING -> " ★"
-            FishVitalState.DEAD -> " ✕"
+            FishVitalState.DEAD -> " X_X"
             FishVitalState.SWIMMING -> ""
         }
-        val labelY = motion.y + 42f
+        val labelY = motion.y + 46f
         drawContext.canvas.nativeCanvas.drawText(
             "${fish.config.fishName}$stateSuffix",
             motion.x,
@@ -332,179 +344,176 @@ private fun DrawScope.drawManagedFish(
         drawContext.canvas.nativeCanvas.drawText(
             valText,
             motion.x,
-            labelY + 26f,
+            labelY + 25f,
             subLabelPaint
         )
     }
 }
 
-private fun DrawScope.drawPondWaterBackground(
+private fun DrawScope.drawPixelWaterBands(
     theme: PondTheme,
     clarity: Float,
     timeSec: Float
 ) {
-    drawRect(
-        brush = Brush.verticalGradient(
-            colors = listOf(
-                Color(theme.surfaceGlowArgb),
-                Color(theme.midWaterArgb),
-                Color(theme.deepWaterArgb)
-            )
-        )
+    val cTop = Color(theme.surfaceGlowArgb)
+    val cMid = Color(theme.midWaterArgb)
+    val cDeep = Color(theme.deepWaterArgb)
+
+    val bands = listOf(
+        cTop,
+        lerp(cTop, cMid, 0.5f),
+        cMid,
+        lerp(cMid, cDeep, 0.5f),
+        cDeep
     )
+    val bandH = size.height / bands.size
+    val ditherPx = 10f
 
-    // Subtle caustic light bands shimmering across the water
-    val causticAlpha = 0.05f + clarity * 0.06f
-    for (i in 0..4) {
-        val cx = size.width * (0.15f + i * 0.2f) + sin(timeSec * 0.45f + i) * 40f
-        val cy = size.height * (0.18f + (i % 2) * 0.16f) + cos(timeSec * 0.35f + i) * 24f
-        drawCircle(
-            brush = Brush.radialGradient(
-                colors = listOf(
-                    Color.White.copy(alpha = causticAlpha),
-                    Color.Transparent
-                ),
-                center = Offset(cx, cy),
-                radius = size.width * 0.32f
-            ),
-            radius = size.width * 0.32f,
-            center = Offset(cx, cy)
+    bands.forEachIndexed { idx, color ->
+        val topY = idx * bandH
+        drawRect(
+            color = color,
+            topLeft = Offset(0f, topY),
+            size = Size(size.width, bandH + 2f)
         )
-    }
-}
-
-private fun DrawScope.drawPondFloorPebbles(theme: PondTheme) {
-    val pebbleColor = Color(theme.pebbleArgb)
-    val pebbleSpecs = listOf(
-        Triple(0.10f, 0.94f, 44f),
-        Triple(0.22f, 0.96f, 34f),
-        Triple(0.36f, 0.93f, 52f),
-        Triple(0.51f, 0.96f, 38f),
-        Triple(0.67f, 0.94f, 48f),
-        Triple(0.81f, 0.96f, 36f),
-        Triple(0.92f, 0.93f, 46f)
-    )
-    for ((nx, ny, r) in pebbleSpecs) {
-        drawOval(
-            color = pebbleColor.copy(alpha = 0.65f),
-            topLeft = Offset(size.width * nx - r, size.height * ny - r * 0.45f),
-            size = Size(r * 2f, r * 0.9f)
-        )
-    }
-}
-
-private fun DrawScope.drawSurfaceRipples(ripples: List<WaterRipple>, timeSec: Float) {
-    for (ripple in ripples) {
-        val age = (timeSec - ripple.createdAtSec).coerceAtLeast(0f)
-        val progress = (age / 1.8f).coerceIn(0f, 1f)
-        val alpha = (1f - progress) * 0.45f
-        val radius = 16f + progress * 145f
-        drawCircle(
-            color = Color.White.copy(alpha = alpha),
-            radius = radius,
-            center = ripple.center,
-            style = Stroke(width = 2.4f * (1f - progress * 0.6f))
-        )
-        if (progress > 0.18f) {
-            drawCircle(
-                color = Color.White.copy(alpha = alpha * 0.6f),
-                radius = radius * 0.62f,
-                center = ripple.center,
-                style = Stroke(width = 1.6f)
-            )
+        // Retro pixel checkerboard dither between adjacent bands
+        if (idx < bands.lastIndex) {
+            val nextColor = bands[idx + 1]
+            val seamY = topY + bandH - ditherPx
+            var x = 0f
+            var toggle = false
+            while (x < size.width) {
+                if (toggle) {
+                    drawRect(nextColor, Offset(x, seamY), Size(ditherPx, ditherPx))
+                } else {
+                    drawRect(color, Offset(x, seamY + ditherPx), Size(ditherPx, ditherPx))
+                }
+                x += ditherPx
+                toggle = !toggle
+            }
         }
     }
+
+    // Crisp horizontal pixel water shimmer bars
+    val shimmerAlpha = 0.08f + clarity * 0.08f
+    val shimmerColor = Color.White.copy(alpha = shimmerAlpha)
+    for (i in 0..7) {
+        val sx = ((timeSec * (12f + (i % 3) * 6f) + i * 165f) % (size.width + 80f)) - 40f
+        val sy = floor((size.height * (0.12f + i * 0.09f)) / 8f) * 8f
+        val sw = if (i % 2 == 0) 40f else 24f
+        drawRect(shimmerColor, Offset(floor(sx / 4f) * 4f, sy), Size(sw, 6f))
+    }
 }
 
-private fun DrawScope.drawLilyPadsAndLotuses(
+private fun DrawScope.drawPixelPondFloorPebbles(theme: PondTheme) {
+    val base = Color(theme.pebbleArgb)
+    val light = lerp(base, Color.White, 0.18f)
+    val dark = lerp(base, Color.Black, 0.30f)
+    val p = 8f
+
+    val pebbleXs = listOf(0.08f, 0.21f, 0.36f, 0.52f, 0.68f, 0.83f, 0.94f)
+    pebbleXs.forEachIndexed { idx, nx ->
+        val cx = floor((size.width * nx) / p) * p
+        val cy = floor((size.height * (0.86f + (idx % 2) * 0.03f)) / p) * p
+        val w = if (idx % 2 == 0) 5 * p else 4 * p
+        drawRect(dark, Offset(cx - w / 2f, cy + p), Size(w, p * 2f))
+        drawRect(base, Offset(cx - w / 2f, cy), Size(w, p * 2f))
+        drawRect(light, Offset(cx - w / 2f + p, cy), Size(w - 2 * p, p))
+    }
+}
+
+private fun DrawScope.drawPixelRipples(ripples: List<WaterRipple>, timeSec: Float) {
+    val px = 6f
+    for (ripple in ripples) {
+        val age = (timeSec - ripple.createdAtSec).coerceAtLeast(0f)
+        val progress = (age / 1.5f).coerceIn(0f, 1f)
+        val alpha = (1f - progress) * 0.55f
+        val half = floor((18f + progress * 110f) / px) * px
+        val cx = floor(ripple.center.x / px) * px
+        val cy = floor(ripple.center.y / px) * px
+        val col = Color.White.copy(alpha = alpha)
+
+        // Stepped pixel octagon-ish box ring
+        drawRect(col, Offset(cx - half + px, cy - half), Size(half * 2f - 2 * px, px))
+        drawRect(col, Offset(cx - half + px, cy + half - px), Size(half * 2f - 2 * px, px))
+        drawRect(col, Offset(cx - half, cy - half + px), Size(px, half * 2f - 2 * px))
+        drawRect(col, Offset(cx + half - px, cy - half + px), Size(px, half * 2f - 2 * px))
+    }
+}
+
+private fun DrawScope.drawPixelLilyPads(
     theme: PondTheme,
     lilyPadCount: Int,
     lotusCount: Int,
     timeSec: Float
 ) {
     val anchors = listOf(
-        Triple(0.10f, 0.16f, 42f),
-        Triple(0.88f, 0.22f, 48f),
-        Triple(0.14f, 0.64f, 38f),
-        Triple(0.90f, 0.70f, 44f),
-        Triple(0.24f, 0.11f, 32f),
-        Triple(0.76f, 0.13f, 34f),
-        Triple(0.08f, 0.42f, 36f),
-        Triple(0.92f, 0.46f, 38f),
-        Triple(0.26f, 0.76f, 30f),
-        Triple(0.78f, 0.78f, 32f)
+        Triple(0.11f, 0.18f, 6f),
+        Triple(0.87f, 0.23f, 7f),
+        Triple(0.13f, 0.61f, 6f),
+        Triple(0.89f, 0.64f, 6.5f),
+        Triple(0.26f, 0.13f, 5f),
+        Triple(0.74f, 0.15f, 5.5f),
+        Triple(0.08f, 0.41f, 5.5f),
+        Triple(0.91f, 0.44f, 6f),
+        Triple(0.24f, 0.72f, 5f),
+        Triple(0.77f, 0.73f, 5f)
     )
 
-    val padColor = Color(theme.lilyPadArgb)
-    val lotusColor = Color(theme.lotusPetalArgb)
+    val padGreen = Color(theme.lilyPadArgb)
+    val padLight = lerp(padGreen, Color.White, 0.22f)
+    val padDark = lerp(padGreen, Color.Black, 0.25f)
+    val padOutline = Color(0xFF0A2416)
+    val lotusPetal = Color(theme.lotusPetalArgb)
+    val lotusCenter = Color(0xFFFFD54F)
 
     for (i in 0 until lilyPadCount.coerceAtMost(anchors.size)) {
-        val (nx, ny, radius) = anchors[i]
-        val bobX = sin(timeSec * 0.55f + i * 1.4f) * 5f
-        val bobY = cos(timeSec * 0.48f + i * 1.1f) * 4f
-        val center = Offset(size.width * nx + bobX, size.height * ny + bobY)
+        val (nx, ny, px) = anchors[i]
+        val bobX = floor(sin(timeSec * 0.6f + i * 1.4f) * 1.5f) * px
+        val bobY = floor(cos(timeSec * 0.5f + i * 1.1f) * 1.2f) * px
+        val originX = floor((size.width * nx) / px) * px - (PIXEL_LILY_PAD[0].length * px) / 2f + bobX
+        val originY = floor((size.height * ny) / px) * px - (PIXEL_LILY_PAD.size * px) / 2f + bobY
 
-        // Subtle pad shadow
-        drawCircle(
-            color = Color.Black.copy(alpha = 0.20f),
-            radius = radius,
-            center = Offset(center.x + 4f, center.y + 8f)
-        )
-
-        // Notched lily pad pie arc
-        val notchStart = (i * 55f + 20f) % 360f
-        drawArc(
-            color = padColor.copy(alpha = 0.84f),
-            startAngle = notchStart,
-            sweepAngle = 328f,
-            useCenter = true,
-            topLeft = Offset(center.x - radius, center.y - radius),
-            size = Size(radius * 2f, radius * 2f)
-        )
-        drawArc(
-            color = Color.White.copy(alpha = 0.14f),
-            startAngle = notchStart,
-            sweepAngle = 328f,
-            useCenter = true,
-            topLeft = Offset(center.x - radius, center.y - radius),
-            size = Size(radius * 2f, radius * 2f),
-            style = Stroke(width = 1.6f)
-        )
-
-        // Blooming lotus flower on earned lily pads
-        if (i < lotusCount) {
-            val petalCount = 7
-            val petalLen = radius * 0.52f
-            for (p in 0 until petalCount) {
-                val angle = (p * (360f / petalCount) + timeSec * 4f) * (PI / 180.0)
-                val px = center.x + cos(angle).toFloat() * petalLen * 0.55f
-                val py = center.y + sin(angle).toFloat() * petalLen * 0.55f
-                drawCircle(
-                    color = lotusColor.copy(alpha = 0.90f),
-                    radius = petalLen * 0.42f,
-                    center = Offset(px, py)
-                )
+        // Draw lily pad pixels
+        for (r in PIXEL_LILY_PAD.indices) {
+            val rowStr = PIXEL_LILY_PAD[r]
+            for (c in rowStr.indices) {
+                val ch = rowStr[c]
+                if (ch == '.') continue
+                val col = when (ch) {
+                    'O' -> padOutline
+                    'H' -> padLight
+                    'S' -> padDark
+                    else -> padGreen
+                }
+                drawRect(col, Offset(originX + c * px, originY + r * px), Size(px + 0.5f, px + 0.5f))
             }
-            drawCircle(
-                color = Color(0xFFFFD54F),
-                radius = radius * 0.18f,
-                center = center
-            )
+        }
+
+        // Draw pixel lotus bloom on earned pads
+        if (i < lotusCount) {
+            val lx = originX + 2 * px
+            val ly = originY + 2 * px
+            for (r in PIXEL_LOTUS.indices) {
+                val rowStr = PIXEL_LOTUS[r]
+                for (c in rowStr.indices) {
+                    val ch = rowStr[c]
+                    if (ch == '.') continue
+                    val col = if (ch == 'Y') lotusCenter else lotusPetal
+                    drawRect(col, Offset(lx + c * px, ly + r * px), Size(px + 0.5f, px + 0.5f))
+                }
+            }
         }
     }
 }
 
-private fun DrawScope.drawFloatingPetals(theme: PondTheme, timeSec: Float) {
-    val petalColor = Color(theme.lotusPetalArgb).copy(alpha = 0.65f)
+private fun DrawScope.drawPixelPetals(theme: PondTheme, timeSec: Float) {
+    val petal = Color(theme.lotusPetalArgb).copy(alpha = 0.78f)
+    val p = 6f
     for (i in 0..7) {
-        val x = ((timeSec * (11f + i * 2f) + i * 140f) % (size.width + 60f)) - 30f
-        val y = size.height * (0.10f + (i * 0.11f) % 0.80f) + sin(timeSec * 0.9f + i) * 18f
-        val path = Path().apply {
-            moveTo(x, y - 6f)
-            quadraticTo(x + 8f, y, x, y + 6f)
-            quadraticTo(x - 8f, y, x, y - 6f)
-            close()
-        }
-        drawPath(path, color = petalColor)
+        val x = floor((((timeSec * (10f + i * 2f) + i * 145f) % (size.width + 40f)) - 20f) / p) * p
+        val y = floor((size.height * (0.12f + (i * 0.10f) % 0.72f) + sin(timeSec * 0.8f + i) * 12f) / p) * p
+        drawRect(petal, Offset(x, y), Size(p * 2f, p))
+        drawRect(petal.copy(alpha = 0.5f), Offset(x + p, y + p), Size(p, p))
     }
 }
