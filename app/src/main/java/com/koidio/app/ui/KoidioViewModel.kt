@@ -11,7 +11,6 @@ import com.koidio.app.model.HealthMetricType
 import com.koidio.app.model.HydrationUnit
 import com.koidio.app.model.PondSettings
 import com.koidio.app.model.PondSnapshot
-import com.koidio.app.model.PondTheme
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -159,12 +158,6 @@ class KoidioViewModel(
     fun resetFishConfig(metric: HealthMetricType) {
         viewModelScope.launch {
             repository.preferencesRepository.resetFishToDefault(metric)
-        }
-    }
-
-    fun updatePondTheme(theme: PondTheme) {
-        viewModelScope.launch {
-            repository.preferencesRepository.updateSettings { it.copy(pondTheme = theme) }
         }
     }
 

@@ -1,26 +1,23 @@
-# Koidio — Health Connect Koi Pond
+# Koidio — Pixel-Art Health Connect Koi Pond
 
-**Koidio** is a native Android app (Kotlin + Jetpack Compose + Health Connect) that turns your live and historical health metrics into a living, customizable koi pond.
+**Koidio** is a native Android app (Kotlin + Jetpack Compose + Health Connect) that transforms your live and historical health data into a serene, hand-crafted pixel-art Japanese Zen koi pond.
 
 ## Features
 
-- **Health Connect (Live + 30-Day History)**: Reads Steps, Hydration (`fl oz` or `mL`), Calories Consumed, Active Calories Burned, Sleep, Exercise Minutes, and Average Heart Rate on-device via the official Android Health Connect SDK (`androidx.health.connect:connect-client`).
-- **Interactive Demo Mode**: Included out of the box with simulated 30-day history and live metric sliders so you can immediately preview sleeping, swimming, thriving, and fainted koi before connecting Health Connect.
+- **Unified-Grid 16-Bit Zen Koi Pond**: Every visual element—mossy stone pond rim, glowing Japanese *Tōrō* stone lantern with warm water reflections, overhanging sakura blossoms, trickling bamboo *kakehi* water spout, 3/4 floating lily pads and blooming pink lotuses, silky Bayer-dithered jade-teal water with sunlit god-rays, swaying underwater eelgrass, and 4-frame animated koi sprites—renders onto one crisp integer pixel grid with nearest-neighbor scaling.
+- **Health Connect (Live + 30-Day History)**: Reads Steps, Hydration (`fl oz` or `mL`), Calories Consumed, Active Calories Burned, Sleep, Exercise Minutes, and Average Heart Rate on-device via the official Android Health Connect SDK.
+- **Interactive Demo Mode**: Included out of the box with simulated 30-day history and live sliders so you can immediately preview every koi state before connecting Health Connect.
 - **Per-Metric Koi Customization**:
-  - Enable/disable any metric's fish, give each koi a custom name, choose from 10 koi color palettes and 6 scale patterns (`Solid`, `Kohaku`, `Sanke Calico`, `Tancho`, `Metallic`, `Butterfly Veil`).
-  - **Sleep / Wake Point**: Below this threshold (e.g., under `20 fl oz` hydration), the koi settles at the bottom of the pond with closed eyes and rising sleep bubbles.
-  - **Thrive Point**: Reaching this threshold (e.g., `100 fl oz` toward a `120 fl oz` goal) makes the koi glow with a radiant aura and trailing sparkles.
-  - **Die Point Rules**: Supports **Overdo Ceiling** (e.g., Calories `≥ 2,500 kcal`), **Under by Deadline** (e.g., Steps `< 3,000` by `3:00 PM`), **Both**, or **Disabled**. Fainted fish flop upside down with red X eyes and float to the top of the pond.
+  - Enable/disable any metric's koi, name each fish, and choose from 10 color palettes and 6 traditional scale patterns (`Solid`, `Kohaku`, `Sanke Calico`, `Tancho`, `Metallic`, `Butterfly Veil`).
+  - **Sleep / Wake Point**: Below this threshold (e.g., under `20 fl oz` hydration), the koi rests calmly on the pebbled pond floor with closed eyes and shadowed rising pixel `Z`s.
+  - **Thrive Point**: Reaching this threshold (e.g., `100 fl oz` toward a `120 fl oz` goal) surrounds the koi with a luminous golden halo and trailing twinkling pixel stars.
+  - **Die Point Rules**: Supports **Overdo Ceiling** (e.g., Calories `≥ 2,500 kcal`), **Under by Deadline** (e.g., Steps `< 3,000` by `3:00 PM`), **Both**, or **Disabled**. Dead fish flop belly-up at the top water surface with bold red pixel `X` eyes.
 - **Long-Term Healthy Lifestyle Incentives**:
-  - **Koi Evolution**: Multi-day healthy streaks grow each fish through 5 maturity stages (*Koi Fry* → *Young Koi* → *Mature Koi* → *Elder Butterfly Koi* → *Celestial Dragon Koi*).
-  - **Pond Harmony Ecosystem**: Consistent healthy days raise your Pond Level, unlocking more lily pads, blooming lotus flowers, and clearer water.
-  - **30-Day Pond Time Travel**: Scrub or tap any past day in the **Growth** tab to view your pond as it looked on that date.
-  - **5 Pond Themes**: *Zen Garden*, *Sakura Spring*, *Twilight Lantern*, *Midnight Biolume*, and *Jade Bamboo*.
+  - **Koi Evolution**: Multi-day streaks grow each koi from *Koi Fry* → *Young Koi* → *Mature Koi* → *Elder Butterfly Koi* → *Celestial Dragon Koi* (with golden outline & animated whiskers).
+  - **Pond Harmony**: Consistent healthy days raise your Pond Level, blooming more lily pads and pink lotus flowers.
+  - **30-Day Pond Time Travel**: Tap any past day in the **Growth** tab to see your pond on that date.
+- **Material 3 Expressive UI**: Floating pill navigation bar, bouncy spring-physics settings controls, scalloped cookie/clover badges, wavy dividers, and rounded modal sheets.
 
-## Building & Testing
+## Signed Releases & Updates
 
-```bash
-gradle testDebugUnitTest assembleDebug
-```
-
-The debug APK is generated at `app/build/outputs/apk/debug/app-debug.apk`.
+Every tagged release (`v*`) builds and publishes a persistently signed **`Koidio-vX.Y.Z-signed.apk`** via GitHub Actions (`.github/workflows/release-apk.yml`) with auto-incrementing `versionCode`, allowing seamless in-place updates on Android.

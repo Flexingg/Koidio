@@ -92,7 +92,6 @@ fun KoidioApp(
                         uiState = uiState,
                         onRequestHealthConnectPermissions = onRequestHealthConnectPermissions,
                         onToggleDemoMode = { viewModel.setUseDemoMode(it) },
-                        onSelectPondTheme = { viewModel.updatePondTheme(it) },
                         onToggleFishLabels = { viewModel.updateShowFishLabels(it) },
                         onToggleLilyPads = { viewModel.updateShowLilyPads(it) },
                         onToggleFloatingPetals = { viewModel.updateShowFloatingPetals(it) },

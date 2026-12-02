@@ -1,14 +1,9 @@
 package com.koidio.app.ui.settings
 
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -17,7 +12,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -25,15 +19,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.HealthAndSafety
-import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.Spa
 import androidx.compose.material.icons.rounded.WaterDrop
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
@@ -49,7 +40,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.scale
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
@@ -60,11 +50,9 @@ import com.koidio.app.model.DieRuleMode
 import com.koidio.app.model.FishConfig
 import com.koidio.app.model.HealthMetricType
 import com.koidio.app.model.HydrationUnit
-import com.koidio.app.model.PondTheme
 import com.koidio.app.ui.KoidioUiState
 import com.koidio.app.ui.theme.ExpressiveCloverShape
 import com.koidio.app.ui.theme.ExpressiveScallopShape
-import com.koidio.app.ui.theme.ExpressiveSoftBurstShape
 import com.koidio.app.ui.theme.ExpressiveSprings
 import com.koidio.app.ui.theme.ExpressiveWavyDivider
 import com.koidio.app.ui.theme.bouncyClickable
@@ -74,7 +62,6 @@ fun SettingsScreen(
     uiState: KoidioUiState,
     onRequestHealthConnectPermissions: () -> Unit,
     onToggleDemoMode: (Boolean) -> Unit,
-    onSelectPondTheme: (PondTheme) -> Unit,
     onToggleFishLabels: (Boolean) -> Unit,
     onToggleLilyPads: (Boolean) -> Unit,
     onToggleFloatingPetals: (Boolean) -> Unit,
@@ -110,7 +97,7 @@ fun SettingsScreen(
                     fontWeight = FontWeight.ExtraBold
                 )
                 Text(
-                    text = "Shape your pond, sync Health Connect, and tune every koi's vitality.",
+                    text = "Sync Health Connect, tune pond atmosphere, and customize every koi's rules.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -190,7 +177,6 @@ fun SettingsScreen(
                         onCheckedChange = onToggleDemoMode
                     )
 
-                    // Morphing Pill-to-Squircle Hydration Unit selector
                     Surface(
                         color = MaterialTheme.colorScheme.surfaceContainer,
                         shape = groupItemShape(2, 4),
@@ -227,7 +213,6 @@ fun SettingsScreen(
                         }
                     }
 
-                    // Morphing Pill-to-Squircle Live Refresh selector
                     Surface(
                         color = MaterialTheme.colorScheme.surfaceContainer,
                         shape = groupItemShape(3, 4),
@@ -263,72 +248,42 @@ fun SettingsScreen(
 
         item { ExpressiveWavyDivider() }
 
-        // Section 2: Pond Theme & Atmosphere
+        // Section 2: Zen Pond Atmosphere (focused on perfecting one pond)
         item {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 ExpressiveSectionBadgeHeader(
-                    icon = Icons.Rounded.Palette,
-                    title = "Pond Theme & Atmosphere",
+                    icon = Icons.Rounded.Spa,
+                    title = "Zen Pond Atmosphere",
                     badgeContainer = MaterialTheme.colorScheme.secondaryContainer,
                     badgeTint = MaterialTheme.colorScheme.onSecondaryContainer
                 )
 
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Surface(
-                        color = MaterialTheme.colorScheme.surfaceContainer,
-                        shape = groupItemShape(0, 5),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(vertical = 16.dp),
-                            verticalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            Text(
-                                text = "Pond Theme",
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.ExtraBold,
-                                modifier = Modifier.padding(horizontal = 18.dp)
-                            )
-                            LazyRow(
-                                contentPadding = PaddingValues(horizontal = 16.dp),
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
-                            ) {
-                                items(PondTheme.entries) { theme ->
-                                    ExpressiveThemeCard(
-                                        theme = theme,
-                                        selected = settings.pondTheme == theme,
-                                        onClick = { onSelectPondTheme(theme) }
-                                    )
-                                }
-                            }
-                        }
-                    }
-
                     ExpressiveBouncySwitchItem(
                         title = "Floating Fish Labels",
                         subtitle = "Show fish name and live value on the pond",
                         checked = settings.showFishLabels,
-                        shape = groupItemShape(1, 5),
+                        shape = groupItemShape(0, 4),
                         onCheckedChange = onToggleFishLabels
                     )
                     ExpressiveBouncySwitchItem(
                         title = "Lily Pads & Lotus Blooms",
                         subtitle = "More pixel blooms appear as your streak grows",
                         checked = settings.showLilyPads,
-                        shape = groupItemShape(2, 5),
+                        shape = groupItemShape(1, 4),
                         onCheckedChange = onToggleLilyPads
                     )
                     ExpressiveBouncySwitchItem(
-                        title = "Drifting Water Petals",
-                        subtitle = "Pixel petals drifting across the water",
+                        title = "Drifting Sakura Petals",
+                        subtitle = "Delicate petals drifting across the water surface",
                         checked = settings.showFloatingPetals,
-                        shape = groupItemShape(3, 5),
+                        shape = groupItemShape(2, 4),
                         onCheckedChange = onToggleFloatingPetals
                     )
 
                     Surface(
                         color = MaterialTheme.colorScheme.surfaceContainer,
-                        shape = groupItemShape(4, 5),
+                        shape = groupItemShape(3, 4),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(
@@ -502,93 +457,6 @@ private fun ExpressiveMorphingChoicePill(
 }
 
 @Composable
-private fun ExpressiveThemeCard(
-    theme: PondTheme,
-    selected: Boolean,
-    onClick: () -> Unit
-) {
-    val cornerRadius by animateDpAsState(
-        targetValue = if (selected) 28.dp else 16.dp,
-        animationSpec = ExpressiveSprings.bouncyShape(),
-        label = "themeCorner"
-    )
-    val scale by animateFloatAsState(
-        targetValue = if (selected) 1.04f else 0.96f,
-        animationSpec = ExpressiveSprings.bouncySpatial(),
-        label = "themeScale"
-    )
-    val containerColor by animateColorAsState(
-        targetValue = if (selected) {
-            MaterialTheme.colorScheme.primaryContainer
-        } else {
-            MaterialTheme.colorScheme.surfaceContainerHigh
-        },
-        label = "themeContainer"
-    )
-
-    Surface(
-        shape = RoundedCornerShape(cornerRadius),
-        color = containerColor,
-        border = BorderStroke(
-            width = if (selected) 2.dp else 1.dp,
-            color = if (selected) MaterialTheme.colorScheme.primary else Color.Transparent
-        ),
-        modifier = Modifier
-            .scale(scale)
-            .clip(RoundedCornerShape(cornerRadius))
-            .bouncyClickable(onClick = onClick)
-    ) {
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            modifier = Modifier.padding(10.dp)
-        ) {
-            Box(
-                contentAlignment = Alignment.Center,
-                modifier = Modifier
-                    .size(width = 92.dp, height = 56.dp)
-                    .clip(RoundedCornerShape(if (selected) 20.dp else 12.dp))
-                    .background(
-                        Brush.verticalGradient(
-                            listOf(
-                                Color(theme.surfaceGlowArgb),
-                                Color(theme.midWaterArgb),
-                                Color(theme.deepWaterArgb)
-                            )
-                        )
-                    )
-            ) {
-                androidx.compose.animation.AnimatedVisibility(
-                    visible = selected,
-                    enter = scaleIn(animationSpec = ExpressiveSprings.bouncySpatial()) + fadeIn(),
-                    exit = scaleOut() + fadeOut()
-                ) {
-                    Surface(
-                        shape = ExpressiveSoftBurstShape,
-                        color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(30.dp)
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = Icons.Rounded.Check,
-                                contentDescription = "Selected",
-                                tint = MaterialTheme.colorScheme.onPrimary,
-                                modifier = Modifier.size(16.dp)
-                            )
-                        }
-                    }
-                }
-            }
-            Spacer(Modifier.size(6.dp))
-            Text(
-                text = theme.displayName,
-                style = MaterialTheme.typography.labelMedium,
-                fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.Medium
-            )
-        }
-    }
-}
-
-@Composable
 private fun ExpressiveBouncySwitchItem(
     title: String,
     subtitle: String,
@@ -702,7 +570,6 @@ private fun ExpressiveBouncyFishRow(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            // Expressive Scalloped Cookie Avatar that bounces & rotates when enabled!
             Box(
                 modifier = Modifier
                     .size(46.dp)
