@@ -1,0 +1,79 @@
+name: Build & Release Android APK
+
+on:
+  push:
+    branches:
+      - main
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag_name:
+        description: "Release tag (e.g. v1.0.1). Leave blank to build artifact without creating a release."
+        required: false
+        default: ""
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-release:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Make gradlew executable
+        run: chmod +x gradlew
+
+      - name: Run unit tests
+        run: ./gradlew testDebugUnitTest
+
+      - name: Build Debug and Release APKs
+        run: ./gradlew assembleDebug assembleRelease
+
+      - name: Prepare APK release assets
+        id: prepare_apks
+        run: |
+          if [[ "${{ github.ref }}" == refs/tags/* ]]; then
+            TAG="${GITHUB_REF#refs/tags/}"
+          elif [[ -n "${{ github.event.inputs.tag_name }}" ]]; then
+            TAG="${{ github.event.inputs.tag_name }}"
+          else
+            TAG="build-${GITHUB_RUN_NUMBER}"
+          fi
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+
+          mkdir -p dist
+          cp app/build/outputs/apk/debug/app-debug.apk "dist/Koidio-${TAG}-debug.apk"
+          if [[ -f app/build/outputs/apk/release/app-release-unsigned.apk ]]; then
+            cp app/build/outputs/apk/release/app-release-unsigned.apk "dist/Koidio-${TAG}-release-unsigned.apk"
+          elif [[ -f app/build/outputs/apk/release/app-release.apk ]]; then
+            cp app/build/outputs/apk/release/app-release.apk "dist/Koidio-${TAG}-release.apk"
+          fi
+          ls -lh dist/
+
+      - name: Upload APK workflow artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: koidio-apks-${{ steps.prepare_apks.outputs.tag }}
+          path: dist/*.apk
+
+      - name: Publish GitHub Release with APKs
+        if: startsWith(github.ref, 'refs/tags/v') || github.event.inputs.tag_name != ''
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.prepare_apks.outputs.tag }}
+          name: "Koidio ${{ steps.prepare_apks.outputs.tag }}"
+          generate_release_notes: true
+          files: dist/*.apk
