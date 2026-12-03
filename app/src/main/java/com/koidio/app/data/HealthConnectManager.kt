@@ -66,17 +66,12 @@ class HealthConnectManager(private val context: Context) {
         return granted.any { it in REQUIRED_PERMISSIONS }
     }
 
-    suspend fun hasAllPermissions(): Boolean {
-        val granted = getGrantedPermissions()
-        return granted.containsAll(REQUIRED_PERMISSIONS)
-    }
-
     /**
      * Reads aggregated Health Connect metrics for a single calendar date.
      */
     suspend fun readDailyMetrics(
         date: LocalDate,
-        hydrationUnit: HydrationUnit = HydrationUnit.FL_OZ
+        hydrationUnit: HydrationUnit = HydrationUnit.LITERS
     ): DailyMetricsRecord {
         val client = getClientOrNull() ?: return DailyMetricsRecord(date, emptyMap())
         val zone = ZoneId.systemDefault()
@@ -102,6 +97,7 @@ class HealthConnectManager(private val context: Context) {
             val volume = response[HydrationRecord.VOLUME_TOTAL]
             if (volume != null) {
                 when (hydrationUnit) {
+                    HydrationUnit.LITERS -> volume.inLiters
                     HydrationUnit.FL_OZ -> volume.inFluidOuncesUs
                     HydrationUnit.ML -> volume.inMilliliters
                 }
@@ -110,13 +106,20 @@ class HealthConnectManager(private val context: Context) {
             }
         }.getOrDefault(0.0)
 
-        // Nutrition Calories
-        values[HealthMetricType.CALORIES] = runCatching {
+        // Nutrition Calories & Protein
+        runCatching {
             val response = client.aggregate(
-                AggregateRequest(setOf(NutritionRecord.ENERGY_TOTAL), timeRange)
+                AggregateRequest(
+                    setOf(NutritionRecord.ENERGY_TOTAL, NutritionRecord.PROTEIN_TOTAL),
+                    timeRange
+                )
             )
-            response[NutritionRecord.ENERGY_TOTAL]?.inKilocalories ?: 0.0
-        }.getOrDefault(0.0)
+            values[HealthMetricType.CALORIES] = response[NutritionRecord.ENERGY_TOTAL]?.inKilocalories ?: 0.0
+            values[HealthMetricType.PROTEIN] = response[NutritionRecord.PROTEIN_TOTAL]?.inGrams ?: 0.0
+        }.onFailure {
+            values[HealthMetricType.CALORIES] = 0.0
+            values[HealthMetricType.PROTEIN] = 0.0
+        }
 
         // Active Calories Burned
         values[HealthMetricType.ACTIVE_CALORIES] = runCatching {
@@ -156,15 +159,16 @@ class HealthConnectManager(private val context: Context) {
     }
 
     /**
-     * Reads historical daily metrics across [startDate..endDate] inclusive.
+     * Reads daily metrics strictly from [startDate] (pond/fish birth date) through [endDate].
      */
-    suspend fun readHistoricalMetrics(
+    suspend fun readDateRange(
         startDate: LocalDate,
         endDate: LocalDate,
-        hydrationUnit: HydrationUnit = HydrationUnit.FL_OZ
+        hydrationUnit: HydrationUnit = HydrationUnit.LITERS
     ): List<DailyMetricsRecord> {
+        val safeStart = if (startDate.isAfter(endDate)) endDate else startDate
         val records = mutableListOf<DailyMetricsRecord>()
-        var cursor = startDate
+        var cursor = safeStart
         while (!cursor.isAfter(endDate)) {
             records.add(readDailyMetrics(cursor, hydrationUnit))
             cursor = cursor.plusDays(1)

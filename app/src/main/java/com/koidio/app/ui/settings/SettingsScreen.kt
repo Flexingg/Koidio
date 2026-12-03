@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -23,10 +24,12 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.FastForward
 import androidx.compose.material.icons.rounded.HealthAndSafety
 import androidx.compose.material.icons.rounded.Spa
 import androidx.compose.material.icons.rounded.WaterDrop
 import androidx.compose.material3.Button
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
@@ -46,8 +49,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.koidio.app.data.HealthConnectAvailability
-import com.koidio.app.model.DieRuleMode
 import com.koidio.app.model.FishConfig
+import com.koidio.app.model.GoalDirection
 import com.koidio.app.model.HealthMetricType
 import com.koidio.app.model.HydrationUnit
 import com.koidio.app.ui.KoidioUiState
@@ -62,9 +65,9 @@ fun SettingsScreen(
     uiState: KoidioUiState,
     onRequestHealthConnectPermissions: () -> Unit,
     onToggleDemoMode: (Boolean) -> Unit,
+    onSimulateDemoDay: () -> Unit,
     onToggleFishLabels: (Boolean) -> Unit,
     onToggleLilyPads: (Boolean) -> Unit,
-    onToggleFloatingPetals: (Boolean) -> Unit,
     onAnimationSpeedChanged: (Float) -> Unit,
     onRefreshIntervalChanged: (Int) -> Unit,
     onHydrationUnitChanged: (HydrationUnit) -> Unit,
@@ -97,7 +100,7 @@ fun SettingsScreen(
                     fontWeight = FontWeight.ExtraBold
                 )
                 Text(
-                    text = "Sync Health Connect, tune pond atmosphere, and customize every koi's rules.",
+                    text = "Configure Health Connect, surplus & debt markers, and every koi's colors.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -132,7 +135,7 @@ fun SettingsScreen(
                                 uiState.healthConnectAvailability == HealthConnectAvailability.UPDATE_REQUIRED ->
                                     "Health Connect update required"
                                 uiState.hasHealthConnectPermissions ->
-                                    "Connected · Live & 30-day historical sync active"
+                                    "Connected · Syncing daily metrics since pond birth"
                                 else ->
                                     "Ready to connect — grant read permissions"
                             }
@@ -169,44 +172,76 @@ fun SettingsScreen(
                         }
                     }
 
-                    ExpressiveBouncySwitchItem(
-                        title = "Interactive Demo Mode",
-                        subtitle = "Simulated live & 30-day data with test sliders",
-                        checked = settings.useDemoMode,
+                    // Demo Mode + optional Day Simulator
+                    Surface(
+                        color = MaterialTheme.colorScheme.surfaceContainer,
                         shape = groupItemShape(1, 4),
-                        onCheckedChange = onToggleDemoMode
-                    )
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .animateContentSize(animationSpec = ExpressiveSprings.gentleBouncy())
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(horizontal = 18.dp, vertical = 14.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                                    Text(
+                                        text = "Interactive Demo Mode",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.ExtraBold
+                                    )
+                                    Text(
+                                        text = "Test sliders & multi-day debt/surplus simulation",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                Switch(checked = settings.useDemoMode, onCheckedChange = onToggleDemoMode)
+                            }
+                            if (settings.useDemoMode) {
+                                FilledTonalButton(
+                                    onClick = onSimulateDemoDay,
+                                    shape = CircleShape,
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Icon(Icons.Rounded.FastForward, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(Modifier.size(8.dp))
+                                    Text("Simulate +1 Completed Day")
+                                }
+                            }
+                        }
+                    }
 
+                    // Water unit selector (L / fl oz / mL)
                     Surface(
                         color = MaterialTheme.colorScheme.surfaceContainer,
                         shape = groupItemShape(2, 4),
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 18.dp, vertical = 14.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
+                        Column(
+                            modifier = Modifier.padding(horizontal = 18.dp, vertical = 14.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = "Hydration Unit",
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.ExtraBold
-                                )
-                                Text(
-                                    text = "Display & threshold unit",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text(
+                                text = "Water Unit",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.ExtraBold
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
                                 HydrationUnit.entries.forEach { unit ->
                                     ExpressiveMorphingChoicePill(
                                         label = unit.label,
                                         selected = settings.hydrationUnit == unit,
-                                        onClick = { onHydrationUnitChanged(unit) }
+                                        onClick = { onHydrationUnitChanged(unit) },
+                                        modifier = Modifier.weight(1f)
                                     )
                                 }
                             }
@@ -248,42 +283,35 @@ fun SettingsScreen(
 
         item { ExpressiveWavyDivider() }
 
-        // Section 2: Zen Pond Atmosphere (focused on perfecting one pond)
+        // Section 2: Minimalist Pond Display
         item {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 ExpressiveSectionBadgeHeader(
                     icon = Icons.Rounded.Spa,
-                    title = "Zen Pond Atmosphere",
+                    title = "Pond Display",
                     badgeContainer = MaterialTheme.colorScheme.secondaryContainer,
                     badgeTint = MaterialTheme.colorScheme.onSecondaryContainer
                 )
 
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     ExpressiveBouncySwitchItem(
-                        title = "Floating Fish Labels",
-                        subtitle = "Show fish name and live value on the pond",
+                        title = "Bottom Metric Strip",
+                        subtitle = "Show color-coded monospace metrics & balances",
                         checked = settings.showFishLabels,
-                        shape = groupItemShape(0, 4),
+                        shape = groupItemShape(0, 3),
                         onCheckedChange = onToggleFishLabels
                     )
                     ExpressiveBouncySwitchItem(
-                        title = "Lily Pads & Lotus Blooms",
-                        subtitle = "More pixel blooms appear as your streak grows",
+                        title = "Pixel Lily Pads",
+                        subtitle = "Minimalist sage-green lily pads floating on the water",
                         checked = settings.showLilyPads,
-                        shape = groupItemShape(1, 4),
+                        shape = groupItemShape(1, 3),
                         onCheckedChange = onToggleLilyPads
-                    )
-                    ExpressiveBouncySwitchItem(
-                        title = "Drifting Sakura Petals",
-                        subtitle = "Delicate petals drifting across the water surface",
-                        checked = settings.showFloatingPetals,
-                        shape = groupItemShape(2, 4),
-                        onCheckedChange = onToggleFloatingPetals
                     )
 
                     Surface(
                         color = MaterialTheme.colorScheme.surfaceContainer,
-                        shape = groupItemShape(3, 4),
+                        shape = groupItemShape(2, 3),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(
@@ -325,12 +353,12 @@ fun SettingsScreen(
 
         item { ExpressiveWavyDivider() }
 
-        // Section 3: Koi Fish Roster
+        // Section 3: Koi Fish Roster & Ledger Rules
         item {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 ExpressiveSectionBadgeHeader(
                     icon = Icons.Rounded.WaterDrop,
-                    title = "Koi Fish Roster",
+                    title = "Koi Fish & Ledger Rules",
                     badgeContainer = MaterialTheme.colorScheme.tertiaryContainer,
                     badgeTint = MaterialTheme.colorScheme.onTertiaryContainer
                 )
@@ -444,7 +472,7 @@ private fun ExpressiveMorphingChoicePill(
     ) {
         Box(
             contentAlignment = Alignment.Center,
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
         ) {
             Text(
                 text = label,
@@ -523,13 +551,23 @@ private fun ExpressiveBouncyFishRow(
     onToggleEnabled: (Boolean) -> Unit,
     onEdit: () -> Unit
 ) {
-    val wakeStr = config.metric.formatValue(config.sleepThreshold, unitOverride)
-    val thriveStr = config.metric.formatValue(config.thriveThreshold, unitOverride)
-    val dieStr = when (config.dieRule.mode) {
-        DieRuleMode.NONE -> "Die Off"
-        DieRuleMode.OVER_THRESHOLD -> "Die ≥ ${config.metric.formatValue(config.dieRule.overThreshold, unitOverride)}"
-        DieRuleMode.UNDER_BY_TIME -> "Die < ${config.metric.formatValue(config.dieRule.underThreshold, unitOverride)} @ ${config.dieRule.formatDeadline()}"
-        DieRuleMode.BOTH -> "Die: Ceiling & ${config.dieRule.formatDeadline()}"
+    val rules = config.ledgerRules
+    val ledgerSummary = when (rules.direction) {
+        GoalDirection.AT_LEAST -> {
+            val d = config.metric.formatValue(rules.debtThreshold, unitOverride)
+            val maxD = config.metric.formatValue(rules.maxDebtBeforeDeath, unitOverride)
+            "Debt < $d · Kill -$maxD"
+        }
+        GoalDirection.AT_MOST -> {
+            val s = config.metric.formatValue(rules.surplusThreshold, unitOverride)
+            val maxS = config.metric.formatValue(rules.maxSurplusBeforeDeath, unitOverride)
+            "Surplus > $s · Kill +$maxS"
+        }
+        GoalDirection.TARGET_RANGE -> {
+            val low = config.metric.formatValue(rules.debtThreshold, unitOverride)
+            val high = config.metric.formatValue(rules.surplusThreshold, unitOverride)
+            "Range $low–$high"
+        }
     }
 
     val avatarScale by animateFloatAsState(
@@ -596,12 +634,12 @@ private fun ExpressiveBouncyFishRow(
                     fontWeight = FontWeight.ExtraBold
                 )
                 Text(
-                    text = "Wake $wakeStr · Thrive $thriveStr",
+                    text = "Goal ${config.metric.formatValue(config.goalTarget, unitOverride)} · Thrive ${config.metric.formatValue(config.thriveThreshold, unitOverride)}",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Text(
-                    text = "$dieStr · ${config.pattern.label}",
+                    text = ledgerSummary,
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.primary,
                     fontWeight = FontWeight.Bold

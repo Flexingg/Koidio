@@ -1,6 +1,5 @@
 package com.koidio.app.ui.settings
 
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateDpAsState
@@ -56,12 +55,12 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
-import com.koidio.app.model.DieRule
-import com.koidio.app.model.DieRuleMode
 import com.koidio.app.model.FishConfig
+import com.koidio.app.model.GoalDirection
 import com.koidio.app.model.HealthMetricType
 import com.koidio.app.model.KoiColorPresets
 import com.koidio.app.model.KoiPattern
+import com.koidio.app.model.LedgerRules
 import com.koidio.app.ui.theme.ExpressiveScallopShape
 import com.koidio.app.ui.theme.ExpressiveSprings
 import com.koidio.app.ui.theme.bouncyClickable
@@ -80,6 +79,7 @@ fun FishConfigEditorDialog(
     } else {
         initialConfig.metric.defaultUnit
     }
+    val initRules = initialConfig.ledgerRules
 
     var fishName by remember(initialConfig) { mutableStateOf(initialConfig.fishName) }
     var primaryArgb by remember(initialConfig) { mutableStateOf(initialConfig.primaryColorArgb) }
@@ -90,11 +90,15 @@ fun FishConfigEditorDialog(
     var thriveText by remember(initialConfig) { mutableStateOf(formatNum(initialConfig.thriveThreshold)) }
     var goalText by remember(initialConfig) { mutableStateOf(formatNum(initialConfig.goalTarget)) }
 
-    var dieMode by remember(initialConfig) { mutableStateOf(initialConfig.dieRule.mode) }
-    var overText by remember(initialConfig) { mutableStateOf(formatNum(initialConfig.dieRule.overThreshold)) }
-    var underText by remember(initialConfig) { mutableStateOf(formatNum(initialConfig.dieRule.underThreshold)) }
-    var deadlineHour by remember(initialConfig) { mutableIntStateOf(initialConfig.dieRule.deadlineHour) }
-    var deadlineMinute by remember(initialConfig) { mutableIntStateOf(initialConfig.dieRule.deadlineMinute) }
+    var direction by remember(initialConfig) { mutableStateOf(initRules.direction) }
+    var debtTriggerText by remember(initialConfig) { mutableStateOf(formatNum(initRules.debtThreshold)) }
+    var surplusTriggerText by remember(initialConfig) { mutableStateOf(formatNum(initRules.surplusThreshold)) }
+    var maxDebtKillText by remember(initialConfig) { mutableStateOf(formatNum(initRules.maxDebtBeforeDeath)) }
+    var maxSurplusKillText by remember(initialConfig) { mutableStateOf(formatNum(initRules.maxSurplusBeforeDeath)) }
+    var dailyOverKillText by remember(initialConfig) { mutableStateOf(formatNum(initRules.dailyOverKill)) }
+    var dailyUnderKillText by remember(initialConfig) { mutableStateOf(formatNum(initRules.dailyUnderKill)) }
+    var deadlineHour by remember(initialConfig) { mutableIntStateOf(initRules.deadlineHour) }
+    var deadlineMinute by remember(initialConfig) { mutableIntStateOf(initRules.deadlineMinute) }
 
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val scallopShape = remember { ExpressiveScallopShape(lobes = 8, depthFraction = 0.11f) }
@@ -132,14 +136,14 @@ fun FishConfigEditorDialog(
                         fontWeight = FontWeight.ExtraBold
                     )
                     Text(
-                        text = "Color, pixel pattern, wake/thrive & die rules",
+                        text = "Color, surplus/debt markers & lethal range",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
             }
 
-            // Section 1: Name, Bouncy Scalloped Color Swatches, Morphing Pattern Pills
+            // Section 1: Name, Color Swatches, Pattern
             Surface(
                 color = MaterialTheme.colorScheme.surfaceContainer,
                 shape = RoundedCornerShape(28.dp),
@@ -159,7 +163,7 @@ fun FishConfigEditorDialog(
                     )
 
                     Text(
-                        text = "Koi Color Palette",
+                        text = "Koi Color",
                         style = MaterialTheme.typography.labelLarge,
                         color = MaterialTheme.colorScheme.primary
                     )
@@ -210,7 +214,7 @@ fun FishConfigEditorDialog(
                     }
 
                     Text(
-                        text = "Pixel Scale Pattern",
+                        text = "Markings",
                         style = MaterialTheme.typography.labelLarge,
                         color = MaterialTheme.colorScheme.primary
                     )
@@ -229,7 +233,7 @@ fun FishConfigEditorDialog(
                 }
             }
 
-            // Section 2: Vitality Points
+            // Section 2: Daily Wake, Thrive & Goal Points
             Surface(
                 color = MaterialTheme.colorScheme.surfaceContainer,
                 shape = RoundedCornerShape(28.dp),
@@ -240,15 +244,15 @@ fun FishConfigEditorDialog(
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     Text(
-                        text = "Vitality Points ($unit)",
+                        text = "Daily Targets ($unit)",
                         style = MaterialTheme.typography.labelLarge,
                         color = MaterialTheme.colorScheme.primary
                     )
                     OutlinedTextField(
                         value = sleepText,
                         onValueChange = { sleepText = it },
-                        label = { Text("Sleep / Wake Point ($unit)") },
-                        supportingText = { Text("Below this value, fish sleeps on the pond floor") },
+                        label = { Text("Wake Point ($unit)") },
+                        supportingText = { Text("Below this, the fish sleeps calmly") },
                         shape = RoundedCornerShape(20.dp),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                         singleLine = true,
@@ -258,7 +262,7 @@ fun FishConfigEditorDialog(
                         value = thriveText,
                         onValueChange = { thriveText = it },
                         label = { Text("Thrive Point ($unit)") },
-                        supportingText = { Text("At or above this value, fish glows & sparkles") },
+                        supportingText = { Text("Ending the day thriving grows this koi slightly bigger") },
                         shape = RoundedCornerShape(20.dp),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                         singleLine = true,
@@ -267,7 +271,8 @@ fun FishConfigEditorDialog(
                     OutlinedTextField(
                         value = goalText,
                         onValueChange = { goalText = it },
-                        label = { Text("Ultimate Daily Goal ($unit)") },
+                        label = { Text("Daily Goal ($unit)") },
+                        supportingText = { Text("Beating this goal pays down accumulated debt or surplus") },
                         shape = RoundedCornerShape(20.dp),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                         singleLine = true,
@@ -276,7 +281,7 @@ fun FishConfigEditorDialog(
                 }
             }
 
-            // Section 3: Die Point Rule (bouncy animated content size!)
+            // Section 3: Surplus & Debt Ledger + Over/Under Kill Range
             Surface(
                 color = MaterialTheme.colorScheme.surfaceContainer,
                 shape = RoundedCornerShape(28.dp),
@@ -289,29 +294,91 @@ fun FishConfigEditorDialog(
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     Text(
-                        text = "Die Point Rule",
+                        text = "Surplus & Debt Mode",
                         style = MaterialTheme.typography.labelLarge,
                         color = MaterialTheme.colorScheme.secondary
                     )
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        DieRuleMode.entries.forEach { mode ->
+
+                    // Quick Cutting / Bulking / Maintenance shortcuts for Calories!
+                    if (initialConfig.metric == HealthMetricType.CALORIES) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
                             ExpressiveBouncyChip(
-                                label = mode.label,
-                                selected = dieMode == mode,
-                                onClick = { dieMode = mode }
+                                label = "Cutting",
+                                selected = direction == GoalDirection.AT_MOST,
+                                onClick = {
+                                    direction = GoalDirection.AT_MOST
+                                    goalText = "2000"
+                                    thriveText = "1850"
+                                    surplusTriggerText = "2000"
+                                    maxSurplusKillText = "1500"
+                                    dailyOverKillText = "3200"
+                                }
                             )
+                            ExpressiveBouncyChip(
+                                label = "Bulking",
+                                selected = direction == GoalDirection.AT_LEAST,
+                                onClick = {
+                                    direction = GoalDirection.AT_LEAST
+                                    goalText = "2800"
+                                    thriveText = "2700"
+                                    debtTriggerText = "2500"
+                                    maxDebtKillText = "1800"
+                                    dailyOverKillText = "4200"
+                                }
+                            )
+                            ExpressiveBouncyChip(
+                                label = "Maintain",
+                                selected = direction == GoalDirection.TARGET_RANGE,
+                                onClick = {
+                                    direction = GoalDirection.TARGET_RANGE
+                                    goalText = "2200"
+                                    debtTriggerText = "1900"
+                                    surplusTriggerText = "2450"
+                                    maxDebtKillText = "1500"
+                                    maxSurplusKillText = "1500"
+                                }
+                            )
+                        }
+                    } else {
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            GoalDirection.entries.forEach { dir ->
+                                ExpressiveBouncyChip(
+                                    label = dir.label,
+                                    selected = direction == dir,
+                                    onClick = { direction = dir }
+                                )
+                            }
                         }
                     }
 
-                    if (dieMode == DieRuleMode.OVER_THRESHOLD || dieMode == DieRuleMode.BOTH) {
+                    Text(
+                        text = direction.shortHint,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+
+                    if (direction == GoalDirection.AT_LEAST || direction == GoalDirection.TARGET_RANGE) {
                         OutlinedTextField(
-                            value = overText,
-                            onValueChange = { overText = it },
-                            label = { Text("Overdo Ceiling ($unit)") },
-                            supportingText = { Text("Fish flops upside-down with red X eyes if ≥ this") },
+                            value = debtTriggerText,
+                            onValueChange = { debtTriggerText = it },
+                            label = { Text("Debt Marker — Under ($unit)") },
+                            supportingText = { Text("Days under this accumulate debt you must make up") },
+                            shape = RoundedCornerShape(20.dp),
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        OutlinedTextField(
+                            value = maxDebtKillText,
+                            onValueChange = { maxDebtKillText = it },
+                            label = { Text("Lethal Debt Limit ($unit, 0 = off)") },
+                            supportingText = { Text("Fish dies if accumulated debt reaches this") },
                             shape = RoundedCornerShape(20.dp),
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                             singleLine = true,
@@ -319,30 +386,67 @@ fun FishConfigEditorDialog(
                         )
                     }
 
-                    if (dieMode == DieRuleMode.UNDER_BY_TIME || dieMode == DieRuleMode.BOTH) {
+                    if (direction == GoalDirection.AT_MOST || direction == GoalDirection.TARGET_RANGE) {
                         OutlinedTextField(
-                            value = underText,
-                            onValueChange = { underText = it },
-                            label = { Text("Minimum Required ($unit)") },
-                            supportingText = { Text("Fish dies if below this after the deadline") },
+                            value = surplusTriggerText,
+                            onValueChange = { surplusTriggerText = it },
+                            label = { Text("Surplus Marker — Over ($unit)") },
+                            supportingText = { Text("Days over this accumulate surplus you must work down") },
                             shape = RoundedCornerShape(20.dp),
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth()
                         )
-
-                        val previewRule = DieRule(
-                            mode = dieMode,
-                            deadlineHour = deadlineHour,
-                            deadlineMinute = deadlineMinute
+                        OutlinedTextField(
+                            value = maxSurplusKillText,
+                            onValueChange = { maxSurplusKillText = it },
+                            label = { Text("Lethal Surplus Limit ($unit, 0 = off)") },
+                            supportingText = { Text("Fish dies if accumulated surplus reaches this") },
+                            shape = RoundedCornerShape(20.dp),
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
                         )
+                    }
+
+                    Text(
+                        text = "Single-Day Over / Under Kill Range",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.secondary
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedTextField(
+                            value = dailyUnderKillText,
+                            onValueChange = { dailyUnderKillText = it },
+                            label = { Text("Min Kill ($unit)") },
+                            shape = RoundedCornerShape(18.dp),
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                            singleLine = true,
+                            modifier = Modifier.weight(1f)
+                        )
+                        OutlinedTextField(
+                            value = dailyOverKillText,
+                            onValueChange = { dailyOverKillText = it },
+                            label = { Text("Max Kill ($unit)") },
+                            shape = RoundedCornerShape(18.dp),
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                            singleLine = true,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+
+                    if ((dailyUnderKillText.toDoubleOrNull() ?: 0.0) > 0.0) {
+                        val previewRules = LedgerRules(deadlineHour = deadlineHour, deadlineMinute = deadlineMinute)
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = "Deadline Time",
+                                text = "Min Kill Deadline",
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.ExtraBold
                             )
@@ -351,7 +455,7 @@ fun FishConfigEditorDialog(
                                 color = MaterialTheme.colorScheme.secondaryContainer
                             ) {
                                 Text(
-                                    text = previewRule.formatDeadline(),
+                                    text = previewRules.formatDeadline(),
                                     style = MaterialTheme.typography.labelLarge,
                                     color = MaterialTheme.colorScheme.onSecondaryContainer,
                                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
@@ -372,7 +476,7 @@ fun FishConfigEditorDialog(
                 }
             }
 
-            // Expressive Pill Action Bar
+            // Action Buttons
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -402,14 +506,22 @@ fun FishConfigEditorDialog(
                                 ?: initialConfig.sleepThreshold,
                             thriveThreshold = thriveText.toDoubleOrNull()?.coerceAtLeast(0.0)
                                 ?: initialConfig.thriveThreshold,
-                            goalTarget = goalText.toDoubleOrNull()?.coerceAtLeast(1.0)
+                            goalTarget = goalText.toDoubleOrNull()?.coerceAtLeast(0.1)
                                 ?: initialConfig.goalTarget,
-                            dieRule = DieRule(
-                                mode = dieMode,
-                                overThreshold = overText.toDoubleOrNull()?.coerceAtLeast(0.0)
-                                    ?: initialConfig.dieRule.overThreshold,
-                                underThreshold = underText.toDoubleOrNull()?.coerceAtLeast(0.0)
-                                    ?: initialConfig.dieRule.underThreshold,
+                            ledgerRules = LedgerRules(
+                                direction = direction,
+                                debtThreshold = debtTriggerText.toDoubleOrNull()?.coerceAtLeast(0.0)
+                                    ?: initRules.debtThreshold,
+                                surplusThreshold = surplusTriggerText.toDoubleOrNull()?.coerceAtLeast(0.0)
+                                    ?: initRules.surplusThreshold,
+                                maxDebtBeforeDeath = maxDebtKillText.toDoubleOrNull()?.coerceAtLeast(0.0)
+                                    ?: initRules.maxDebtBeforeDeath,
+                                maxSurplusBeforeDeath = maxSurplusKillText.toDoubleOrNull()?.coerceAtLeast(0.0)
+                                    ?: initRules.maxSurplusBeforeDeath,
+                                dailyOverKill = dailyOverKillText.toDoubleOrNull()?.coerceAtLeast(0.0)
+                                    ?: initRules.dailyOverKill,
+                                dailyUnderKill = dailyUnderKillText.toDoubleOrNull()?.coerceAtLeast(0.0)
+                                    ?: initRules.dailyUnderKill,
                                 deadlineHour = deadlineHour,
                                 deadlineMinute = deadlineMinute
                             )

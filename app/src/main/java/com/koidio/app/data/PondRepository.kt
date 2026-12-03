@@ -1,11 +1,7 @@
 package com.koidio.app.data
 
-import com.koidio.app.engine.FishVitalityEngine
-import com.koidio.app.engine.StreakGrowthEngine
+import com.koidio.app.engine.FishLifecycleEngine
 import com.koidio.app.model.DailyMetricsRecord
-import com.koidio.app.model.FishSnapshot
-import com.koidio.app.model.FishStreakStats
-import com.koidio.app.model.HealthMetricType
 import com.koidio.app.model.PondSettings
 import com.koidio.app.model.PondSnapshot
 import java.time.LocalDate
@@ -17,17 +13,25 @@ class PondRepository(
     val demoDataSource: DemoHealthDataSource = DemoHealthDataSource()
 ) {
 
-    suspend fun loadHistory(
+    /**
+     * Loads daily records strictly from the pond's birth date (or earliest active fish birth date)
+     * through [today] — never pulling persistent history from before the user first opened the app.
+     */
+    suspend fun loadHistorySinceBirth(
         settings: PondSettings,
-        daysBack: Int = 30,
         today: LocalDate = LocalDate.now()
     ): List<DailyMetricsRecord> {
+        val pondStart = settings.pondStartDate(today)
+        val earliestFishBirth = settings.activePondConfigs()
+            .map { settings.bornDateFor(it.metric, today) }
+            .minOrNull() ?: pondStart
+        val startDate = if (earliestFishBirth.isBefore(pondStart)) earliestFishBirth else pondStart
+
         return if (settings.useDemoMode) {
-            demoDataSource.generateHistory(daysBack = daysBack, today = today)
+            demoDataSource.getRecordsInRange(startDate = startDate, endDate = today)
         } else {
-            val start = today.minusDays(daysBack.toLong())
-            healthConnectManager.readHistoricalMetrics(
-                startDate = start,
+            healthConnectManager.readDateRange(
+                startDate = startDate,
                 endDate = today,
                 hydrationUnit = settings.hydrationUnit
             )
@@ -38,56 +42,43 @@ class PondRepository(
         history: List<DailyMetricsRecord>,
         settings: PondSettings,
         selectedDate: LocalDate,
-        now: LocalDateTime = LocalDateTime.now()
+        now: LocalDateTime = LocalDateTime.now(),
+        nowEpochMillis: Long = System.currentTimeMillis()
     ): PondSnapshot {
         val today = now.toLocalDate()
-        val dayRecord = history.find { it.date == selectedDate }
-            ?: DailyMetricsRecord(selectedDate, emptyMap())
+        val pondStart = settings.pondStartDate(today)
+        val clampedDate = if (selectedDate.isBefore(pondStart)) pondStart else selectedDate
+        val historyByDate = history.associateBy { it.date }
 
-        val streaksByMetric = StreakGrowthEngine.computeFishStreaks(
-            history = history,
-            settings = settings,
-            referenceDate = selectedDate,
-            now = now
-        )
+        val activeConfigs = settings.activePondConfigs()
+        val awaitingHatch = settings.enabledConfigs()
+            .filter { it.metric in settings.fishInGraveyardAwaitingHatch }
 
-        val harmonyStats = StreakGrowthEngine.computePondHarmony(
-            history = history,
-            settings = settings,
-            referenceDate = selectedDate,
-            now = now
-        )
-
-        val fishSnapshots = settings.enabledConfigs().map { config ->
-            val value = dayRecord.values[config.metric] ?: 0.0
-            val unitOverride = if (config.metric == HealthMetricType.HYDRATION) {
-                settings.hydrationUnit.label
-            } else {
-                null
-            }
-            val evaluation = FishVitalityEngine.evaluate(
+        val fishSnapshots = activeConfigs.map { config ->
+            FishLifecycleEngine.evaluateFish(
                 config = config,
-                value = value,
-                recordDate = selectedDate,
+                historyByDate = historyByDate,
+                settings = settings,
+                selectedDate = clampedDate,
                 now = now,
-                unitOverride = unitOverride
-            )
-            FishSnapshot(
-                config = config,
-                currentValue = value,
-                vitalState = evaluation.state,
-                statusReason = evaluation.reason,
-                progressToGoal = evaluation.progressToGoal,
-                streakStats = streaksByMetric[config.metric] ?: FishStreakStats()
+                nowEpochMillis = nowEpochMillis
             )
         }
 
+        val harmonyStats = FishLifecycleEngine.computePondHarmony(
+            fishSnapshots = fishSnapshots,
+            pondStartDate = pondStart,
+            selectedDate = clampedDate
+        )
+
         return PondSnapshot(
-            date = selectedDate,
-            isLiveToday = selectedDate == today,
+            date = clampedDate,
+            pondStartDate = pondStart,
+            isLiveToday = clampedDate == today,
             fish = fishSnapshots,
+            awaitingHatchConfigs = awaitingHatch,
             harmonyStats = harmonyStats,
-            lastUpdatedEpochMillis = System.currentTimeMillis()
+            lastUpdatedEpochMillis = nowEpochMillis
         )
     }
 }

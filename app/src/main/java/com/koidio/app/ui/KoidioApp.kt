@@ -48,7 +48,7 @@ import com.koidio.app.ui.settings.SettingsScreen
 
 private enum class KoidioTab(val label: String, val icon: ImageVector) {
     POND("Pond", Icons.Rounded.Water),
-    HISTORY("Growth", Icons.Rounded.AutoGraph),
+    HISTORY("Ledger", Icons.Rounded.AutoGraph),
     SETTINGS("Settings", Icons.Rounded.Tune)
 }
 
@@ -71,10 +71,11 @@ fun KoidioApp(
                     PondScreen(
                         uiState = uiState,
                         onFishTapped = { viewModel.selectFish(it) },
+                        onHatchFish = { viewModel.hatchNewFish(it) },
                         onSelectDate = { viewModel.selectDate(it) },
                         onJumpToLive = { viewModel.jumpToLiveToday() },
                         onRefresh = { viewModel.refreshData() },
-                        bottomContentPadding = 96.dp
+                        bottomContentPadding = 90.dp
                     )
                 }
                 KoidioTab.HISTORY -> {
@@ -84,6 +85,7 @@ fun KoidioApp(
                             viewModel.selectDate(date)
                             currentTab = KoidioTab.POND
                         },
+                        onHatchFish = { viewModel.hatchNewFish(it) },
                         bottomContentPadding = 104.dp
                     )
                 }
@@ -92,9 +94,9 @@ fun KoidioApp(
                         uiState = uiState,
                         onRequestHealthConnectPermissions = onRequestHealthConnectPermissions,
                         onToggleDemoMode = { viewModel.setUseDemoMode(it) },
+                        onSimulateDemoDay = { viewModel.simulatePreviousDemoDay() },
                         onToggleFishLabels = { viewModel.updateShowFishLabels(it) },
                         onToggleLilyPads = { viewModel.updateShowLilyPads(it) },
-                        onToggleFloatingPetals = { viewModel.updateShowFloatingPetals(it) },
                         onAnimationSpeedChanged = { viewModel.updateAnimationSpeed(it) },
                         onRefreshIntervalChanged = { viewModel.updateRefreshSeconds(it) },
                         onHydrationUnitChanged = { viewModel.updateHydrationUnit(it) },
@@ -107,7 +109,6 @@ fun KoidioApp(
                 }
             }
 
-            // Material 3 Expressive Floating Pill Navigation Bar
             ExpressiveFloatingNavBar(
                 currentTab = currentTab,
                 onSelectTab = { currentTab = it },
@@ -119,7 +120,6 @@ fun KoidioApp(
         }
     }
 
-    // Expressive Bottom Sheet when a fish is tapped
     val selectedFish = uiState.selectedFishMetric?.let { metric ->
         uiState.pondSnapshot?.fish?.find { it.config.metric == metric }
     }
@@ -133,13 +133,14 @@ fun KoidioApp(
                 viewModel.selectFish(null)
                 editingFishConfig = selectedFish.config
             },
+            onBuryNow = { viewModel.buryDeadFishNow(selectedFish) },
+            onBuryAndHatch = { viewModel.buryAndHatchFish(selectedFish) },
             onDemoValueChanged = { newVal ->
                 viewModel.updateDemoMetricValue(selectedFish.config.metric, newVal)
             }
         )
     }
 
-    // Expressive Fish Configuration Sheet
     editingFishConfig?.let { config ->
         FishConfigEditorDialog(
             initialConfig = config,

@@ -3,41 +3,33 @@ package com.koidio.app.model
 import java.time.LocalDate
 
 enum class FishVitalState(val label: String, val badgeText: String) {
-    SLEEPING("Sleeping", "Zzz"),
-    SWIMMING("Swimming", "Awake"),
-    THRIVING("Thriving", "Glowing"),
-    DEAD("Fainted", "X_X")
+    SLEEPING("Sleeping", "zzz"),
+    SWIMMING("Awake", "alive"),
+    THRIVING("Thriving", "★"),
+    DEAD("Dead", "×_×")
 }
 
 /**
- * Long-term healthy lifestyle growth stage earned through sustained streaks and thriving days.
+ * Lifecycle state computed from each fish's birth date forward.
+ * - Positive [accumulatedBalance] = Surplus to work down (e.g. +350 kcal cutting surplus)
+ * - Negative [accumulatedBalance] = Debt to make up (e.g. -1.5h sleep debt)
+ * - Every completed day ending in [FishVitalState.THRIVING] makes the fish slightly bigger ([sizeScale]).
+ * - After 24h dead, the fish is automatically moved to the Fish Graveyard so the pond stays clean.
  */
-enum class KoiMaturityStage(
-    val title: String,
-    val minStreakDays: Int,
-    val sizeMultiplier: Float,
-    val description: String
-) {
-    FRY("Koi Fry", 0, 0.78f, "Just hatched — build a 3-day streak to grow!"),
-    JUVENILE("Young Koi", 3, 0.92f, "Growing strong with consistent daily habits"),
-    ADULT("Mature Koi", 7, 1.05f, "A healthy, vibrant adult koi"),
-    ELDER_KOI("Elder Butterfly Koi", 21, 1.18f, "Majestic flowing fins earned from 3 weeks of care"),
-    DRAGON_KOI("Celestial Dragon Koi", 45, 1.30f, "Legendary golden-rimmed koi of lasting harmony");
-
-    companion object {
-        fun forStreak(streakDays: Int, totalThrivingDays: Int): KoiMaturityStage {
-            val effectiveScore = maxOf(streakDays, totalThrivingDays / 2)
-            return entries.lastOrNull { effectiveScore >= it.minStreakDays } ?: FRY
-        }
-    }
-}
-
-data class FishStreakStats(
-    val currentAliveStreak: Int = 0,
-    val currentThriveStreak: Int = 0,
-    val bestAliveStreak: Int = 0,
-    val totalThrivingDays: Int = 0,
-    val maturityStage: KoiMaturityStage = KoiMaturityStage.FRY
+data class FishLifecycleStats(
+    val bornDate: LocalDate = LocalDate.now(),
+    val daysAlive: Int = 1,
+    val thrivingDaysEnded: Int = 0,
+    val bestLifeDays: Int = 1,
+    val sizeScale: Float = 1.0f,
+    val accumulatedBalance: Double = 0.0,
+    val balanceSummary: String = "Balanced",
+    /** 0f = safe, 1f = reached lethal debt or surplus limit. */
+    val lethalMeterProgress: Float = 0f,
+    val diedOnDate: LocalDate? = null,
+    val deathReason: String? = null,
+    val deadSinceEpochMillis: Long? = null,
+    val hoursUntilGraveyard: Double? = null
 )
 
 data class FishSnapshot(
@@ -46,7 +38,7 @@ data class FishSnapshot(
     val vitalState: FishVitalState,
     val statusReason: String,
     val progressToGoal: Float,
-    val streakStats: FishStreakStats
+    val lifecycle: FishLifecycleStats
 )
 
 data class DailyMetricsRecord(
@@ -55,18 +47,19 @@ data class DailyMetricsRecord(
 )
 
 data class PondHarmonyStats(
-    val pondLevel: Int = 1,
-    val harmonyStreakDays: Int = 0,
-    val totalHealthyDays: Int = 0,
-    val lilyPadCount: Int = 3,
-    val lotusBloomCount: Int = 1,
-    val waterClarity: Float = 0.8f
+    val pondAgeDays: Int = 1,
+    val aliveFishCount: Int = 0,
+    val thrivingFishCount: Int = 0,
+    val totalThrivingDaysEnded: Int = 0,
+    val lilyPadCount: Int = 1
 )
 
 data class PondSnapshot(
     val date: LocalDate,
+    val pondStartDate: LocalDate,
     val isLiveToday: Boolean,
     val fish: List<FishSnapshot>,
+    val awaitingHatchConfigs: List<FishConfig>,
     val harmonyStats: PondHarmonyStats,
     val lastUpdatedEpochMillis: Long
 )

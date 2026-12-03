@@ -12,43 +12,42 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-val KoiVermilion = Color(0xFFFF6B4A)
-val KoiGold = Color(0xFFFFD54F)
-val KoiAqua = Color(0xFF4DD0E1)
-val PondDeep = Color(0xFF06161D)
-val PondSurface = Color(0xFF0C222C)
-val PondSurfaceContainerLow = Color(0xFF0F2935)
-val PondSurfaceContainer = Color(0xFF133240)
-val PondSurfaceContainerHigh = Color(0xFF1A3E4F)
-val PondSurfaceContainerHighest = Color(0xFF224B5E)
-val LotusPink = Color(0xFFF8BBD0)
+val KoiLavender = Color(0xFFC5A3F7)
+val KoiCoral = Color(0xFFD96977)
+val KoiSage = Color(0xFF83AD54)
+val PondObsidian = Color(0xFF1A1722)
+val PondCanvas = Color(0xFF211E2A)
+val PondSurfaceLow = Color(0xFF252130)
+val PondSurface = Color(0xFF2B2738)
+val PondSurfaceHigh = Color(0xFF342F44)
+val PondSurfaceHighest = Color(0xFF3E3852)
 
 private val KoidioExpressiveColorScheme = darkColorScheme(
-    primary = KoiAqua,
-    onPrimary = Color(0xFF002026),
-    primaryContainer = Color(0xFF0A4D5E),
-    onPrimaryContainer = Color(0xFFC2F5FF),
-    secondary = KoiVermilion,
-    onSecondary = Color(0xFF330A02),
-    secondaryContainer = Color(0xFF662214),
-    onSecondaryContainer = Color(0xFFFFDBD3),
-    tertiary = KoiGold,
-    onTertiary = Color(0xFF2E2200),
-    tertiaryContainer = Color(0xFF564200),
-    onTertiaryContainer = Color(0xFFFFEBA8),
-    background = PondDeep,
-    onBackground = Color(0xFFEAF7F9),
-    surface = PondSurface,
-    onSurface = Color(0xFFEAF7F9),
-    surfaceVariant = PondSurfaceContainerHigh,
-    onSurfaceVariant = Color(0xFFB4CFD6),
-    surfaceContainerLowest = PondDeep,
-    surfaceContainerLow = PondSurfaceContainerLow,
-    surfaceContainer = PondSurfaceContainer,
-    surfaceContainerHigh = PondSurfaceContainerHigh,
-    surfaceContainerHighest = PondSurfaceContainerHighest,
-    outline = Color(0xFF3E6A7A),
-    outlineVariant = Color(0xFF234754)
+    primary = KoiLavender,
+    onPrimary = Color(0xFF231438),
+    primaryContainer = Color(0xFF423163),
+    onPrimaryContainer = Color(0xFFEBDFFF),
+    secondary = KoiCoral,
+    onSecondary = Color(0xFF3B0E16),
+    secondaryContainer = Color(0xFF5D2631),
+    onSecondaryContainer = Color(0xFFFFDADE),
+    tertiary = KoiSage,
+    onTertiary = Color(0xFF192B0B),
+    tertiaryContainer = Color(0xFF334A22),
+    onTertiaryContainer = Color(0xFFDDF5C1),
+    background = PondObsidian,
+    onBackground = Color(0xFFEEEAF7),
+    surface = PondCanvas,
+    onSurface = Color(0xFFEEEAF7),
+    surfaceVariant = PondSurfaceHigh,
+    onSurfaceVariant = Color(0xFFB8B0C9),
+    surfaceContainerLowest = PondObsidian,
+    surfaceContainerLow = PondSurfaceLow,
+    surfaceContainer = PondSurface,
+    surfaceContainerHigh = PondSurfaceHigh,
+    surfaceContainerHighest = PondSurfaceHighest,
+    outline = Color(0xFF5A5270),
+    outlineVariant = Color(0xFF393349)
 )
 
 private val KoidioExpressiveShapes = Shapes(

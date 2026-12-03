@@ -7,6 +7,7 @@ import com.koidio.app.data.HealthConnectAvailability
 import com.koidio.app.data.PondRepository
 import com.koidio.app.model.DailyMetricsRecord
 import com.koidio.app.model.FishConfig
+import com.koidio.app.model.FishSnapshot
 import com.koidio.app.model.HealthMetricType
 import com.koidio.app.model.HydrationUnit
 import com.koidio.app.model.PondSettings
@@ -43,6 +44,10 @@ class KoidioViewModel(
     private var pollingJob: Job? = null
 
     init {
+        viewModelScope.launch {
+            // Stamp birth date on the very first time the user opens Koidio
+            repository.preferencesRepository.ensurePondBornOnFirstOpen(LocalDate.now())
+        }
         checkHealthConnectStatus()
         observeSettings()
     }
@@ -94,18 +99,41 @@ class KoidioViewModel(
     private suspend fun reloadData(settings: PondSettings) {
         _uiState.update { it.copy(isLoading = true) }
         val today = LocalDate.now()
-        val history = repository.loadHistory(settings = settings, daysBack = 30, today = today)
-        val selectedDate = _uiState.value.selectedDate
-        val snapshot = repository.buildPondSnapshot(
+        val now = LocalDateTime.now()
+        val nowMillis = System.currentTimeMillis()
+        val history = repository.loadHistorySinceBirth(settings = settings, today = today)
+        val pondStart = settings.pondStartDate(today)
+        val selectedDate = _uiState.value.selectedDate.let {
+            if (it.isBefore(pondStart)) pondStart else if (it.isAfter(today)) today else it
+        }
+
+        val liveSnapshot = repository.buildPondSnapshot(
             history = history,
             settings = settings,
-            selectedDate = selectedDate,
-            now = LocalDateTime.now()
+            selectedDate = today,
+            now = now,
+            nowEpochMillis = nowMillis
         )
+        // Persist any new death timestamps, best life records, and auto-bury fish dead >= 24h!
+        repository.preferencesRepository.syncLifecycleAndGraveyard(liveSnapshot.fish, nowMillis)
+
+        val displaySnapshot = if (selectedDate == today) {
+            liveSnapshot
+        } else {
+            repository.buildPondSnapshot(
+                history = history,
+                settings = settings,
+                selectedDate = selectedDate,
+                now = now,
+                nowEpochMillis = nowMillis
+            )
+        }
+
         _uiState.update {
             it.copy(
                 history = history,
-                pondSnapshot = snapshot,
+                selectedDate = selectedDate,
+                pondSnapshot = displaySnapshot,
                 isLoading = false
             )
         }
@@ -127,15 +155,17 @@ class KoidioViewModel(
 
     fun selectDate(date: LocalDate) {
         val state = _uiState.value
+        val pondStart = state.settings.pondStartDate(LocalDate.now())
+        val clamped = if (date.isBefore(pondStart)) pondStart else if (date.isAfter(LocalDate.now())) LocalDate.now() else date
         val snapshot = repository.buildPondSnapshot(
             history = state.history,
             settings = state.settings,
-            selectedDate = date,
+            selectedDate = clamped,
             now = LocalDateTime.now()
         )
         _uiState.update {
             it.copy(
-                selectedDate = date,
+                selectedDate = clamped,
                 pondSnapshot = snapshot
             )
         }
@@ -161,6 +191,28 @@ class KoidioViewModel(
         }
     }
 
+    fun buryDeadFishNow(fish: FishSnapshot) {
+        viewModelScope.launch {
+            repository.preferencesRepository.buryDeadFishNow(fish)
+            _uiState.update { it.copy(selectedFishMetric = null) }
+        }
+    }
+
+    fun hatchNewFish(metric: HealthMetricType) {
+        viewModelScope.launch {
+            repository.preferencesRepository.hatchNewFish(metric, LocalDate.now())
+            _uiState.update { it.copy(selectedFishMetric = null) }
+        }
+    }
+
+    fun buryAndHatchFish(fish: FishSnapshot) {
+        viewModelScope.launch {
+            repository.preferencesRepository.buryDeadFishNow(fish)
+            repository.preferencesRepository.hatchNewFish(fish.config.metric, LocalDate.now())
+            _uiState.update { it.copy(selectedFishMetric = null) }
+        }
+    }
+
     fun updateShowFishLabels(show: Boolean) {
         viewModelScope.launch {
             repository.preferencesRepository.updateSettings { it.copy(showFishLabels = show) }
@@ -170,12 +222,6 @@ class KoidioViewModel(
     fun updateShowLilyPads(show: Boolean) {
         viewModelScope.launch {
             repository.preferencesRepository.updateSettings { it.copy(showLilyPads = show) }
-        }
-    }
-
-    fun updateShowFloatingPetals(show: Boolean) {
-        viewModelScope.launch {
-            repository.preferencesRepository.updateSettings { it.copy(showFloatingPetals = show) }
         }
     }
 
@@ -208,9 +254,36 @@ class KoidioViewModel(
     }
 
     fun updateDemoMetricValue(metric: HealthMetricType, value: Double) {
-        repository.demoDataSource.setLiveOverride(metric, value)
+        repository.demoDataSource.setLiveOverride(LocalDate.now(), metric, value)
         viewModelScope.launch {
             reloadData(_uiState.value.settings)
+        }
+    }
+
+    /**
+     * Demo helper: shifts pondStartDate & fishBornDates back by 1 day so the user can test
+     * multi-day surplus/debt accumulation and thriving size growth immediately in Demo Mode.
+     */
+    fun simulatePreviousDemoDay() {
+        viewModelScope.launch {
+            val today = LocalDate.now()
+            val currentSettings = _uiState.value.settings
+            val newPondStart = currentSettings.pondStartDate(today).minusDays(1)
+            val newBornDates = currentSettings.fishBornDatesIso.mapValues { (_, iso) ->
+                runCatching { LocalDate.parse(iso).minusDays(1).toString() }.getOrDefault(newPondStart.toString())
+            }
+            // Copy today's values onto yesterday as a completed day so debt/surplus & growth trigger!
+            val todayRec = repository.demoDataSource.getRecordsInRange(today, today).firstOrNull()
+            val yesterday = today.minusDays(1)
+            todayRec?.values?.forEach { (m, v) ->
+                repository.demoDataSource.setLiveOverride(yesterday, m, v)
+            }
+            repository.preferencesRepository.updateSettings {
+                it.copy(
+                    pondStartDateIso = newPondStart.toString(),
+                    fishBornDatesIso = newBornDates
+                )
+            }
         }
     }
 
