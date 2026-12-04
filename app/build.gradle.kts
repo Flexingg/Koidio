@@ -18,8 +18,8 @@ val hasReleaseSigning = !releaseKeystorePath.isNullOrBlank() &&
     !releaseKeyAlias.isNullOrBlank() &&
     !releaseKeyPassword.isNullOrBlank()
 
-val resolvedVersionCode = (project.findProperty("versionCode") as? String)?.toIntOrNull() ?: 4
-val resolvedVersionName = (project.findProperty("versionName") as? String)?.takeIf { it.isNotBlank() } ?: "1.3.0"
+val resolvedVersionCode = (project.findProperty("versionCode") as? String)?.toIntOrNull() ?: 5
+val resolvedVersionName = (project.findProperty("versionName") as? String)?.takeIf { it.isNotBlank() } ?: "1.4.0"
 
 android {
     namespace = "com.koidio.app"

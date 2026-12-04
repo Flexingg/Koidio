@@ -2,6 +2,7 @@ package com.koidio.app.ui.pond
 
 import android.graphics.Bitmap
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -39,6 +40,7 @@ private class TopDownFishPhysics(
     var y: Float,
     var headingRad: Float,
     var turnRate: Float,
+    var boostSec: Float,
     val phaseOffset: Float,
     val spine: MutableList<SpinePoint>
 )
@@ -46,10 +48,26 @@ private class TopDownFishPhysics(
 private data class ActiveRipple(
     val vx: Float,
     val vy: Float,
+    val createdAtSec: Float,
+    val intensity: Float = 1.0f,
+    val rgb: Int = 0xFF8C82B5.toInt()
+)
+
+private data class ActivePellet(
+    val vx: Float,
+    val vy: Float,
     val createdAtSec: Float
 )
 
-// Chunky, bold pixel density matching the reference screenshot
+private data class ActiveSparkle(
+    val vx: Float,
+    val vy: Float,
+    val dvx: Float,
+    val dvy: Float,
+    val createdAtSec: Float,
+    val rgb: Int
+)
+
 private const val VIRTUAL_WIDTH = 86
 
 @Composable
@@ -64,6 +82,11 @@ fun KoiPondCanvas(
     var timeSec by remember { mutableFloatStateOf(0f) }
     val physicsMap = remember { mutableStateMapOf<HealthMetricType, TopDownFishPhysics>() }
     val ripples = remember { mutableStateListOf<ActiveRipple>() }
+    val pellets = remember { mutableStateListOf<ActivePellet>() }
+    val sparkles = remember { mutableStateListOf<ActiveSparkle>() }
+    val lilyPadWobbles = remember { FloatArray(3) }
+    var fingerSwirlPos by remember { mutableStateOf<SpinePoint?>(null) }
+    var lastDragRippleSec by remember { mutableFloatStateOf(0f) }
 
     val virtualHeight = remember(canvasSize) {
         if (canvasSize.width > 0 && canvasSize.height > 0) {
@@ -80,6 +103,42 @@ fun KoiPondCanvas(
         Bitmap.createBitmap(VIRTUAL_WIDTH, virtualHeight, Bitmap.Config.ARGB_8888)
     }
 
+    fun triggerLilyPadCheck(vx: Float, vy: Float, vh: Int) {
+        if (!settings.showLilyPads) return
+        val specs = PixelPondRenderer.lilyPadSpecs(VIRTUAL_WIDTH, vh)
+        specs.forEachIndexed { idx, (px, py, rad) ->
+            if (idx < harmonyStats.lilyPadCount && hypot(vx - px, vy - py) <= rad + 2f) {
+                lilyPadWobbles[idx] = 1.0f
+                ripples.add(
+                    ActiveRipple(
+                        vx = px,
+                        vy = py,
+                        createdAtSec = timeSec,
+                        intensity = 0.85f,
+                        rgb = 0xFF7E9E70.toInt()
+                    )
+                )
+            }
+        }
+    }
+
+    fun spawnSplashSparkles(vx: Float, vy: Float, rgb: Int, count: Int = 6) {
+        for (i in 0 until count) {
+            val angle = (i.toFloat() / count) * (2.0 * PI).toFloat() + (timeSec % 1f)
+            val spd = 10f + (i % 3) * 5f
+            sparkles.add(
+                ActiveSparkle(
+                    vx = vx,
+                    vy = vy,
+                    dvx = cos(angle) * spd,
+                    dvy = sin(angle) * spd,
+                    createdAtSec = timeSec,
+                    rgb = rgb
+                )
+            )
+        }
+    }
+
     LaunchedEffect(fishList, settings.animationSpeed, virtualHeight) {
         var lastNanos = 0L
         while (true) {
@@ -90,17 +149,42 @@ fun KoiPondCanvas(
                     ((frameNanos - lastNanos) / 1_000_000_000f).coerceIn(0.001f, 0.05f)
                 }
                 lastNanos = frameNanos
-                timeSec += dt * settings.animationSpeed
+                val simDt = dt * settings.animationSpeed
+                timeSec += simDt
+
+                // Decay lily pad wobble smoothly
+                for (i in lilyPadWobbles.indices) {
+                    if (lilyPadWobbles[i] > 0.01f) {
+                        lilyPadWobbles[i] = (lilyPadWobbles[i] - dt * 1.6f).coerceAtLeast(0f)
+                    }
+                }
 
                 updateTopDownPhysics(
                     fishList = fishList,
                     physicsMap = physicsMap,
+                    pellets = pellets,
+                    fingerSwirl = fingerSwirlPos,
                     vw = VIRTUAL_WIDTH.toFloat(),
                     vh = virtualHeight.toFloat(),
-                    dt = dt * settings.animationSpeed,
-                    timeSec = timeSec
+                    dt = simDt,
+                    timeSec = timeSec,
+                    onPelletEaten = { eaten, fishColor ->
+                        ripples.add(
+                            ActiveRipple(
+                                vx = eaten.vx,
+                                vy = eaten.vy,
+                                createdAtSec = timeSec,
+                                intensity = 1.05f,
+                                rgb = 0xFFF4C97A.toInt()
+                            )
+                        )
+                        spawnSplashSparkles(eaten.vx, eaten.vy, fishColor, count = 6)
+                    }
                 )
-                ripples.removeAll { (timeSec - it.createdAtSec) > 1.3f }
+
+                ripples.removeAll { (timeSec - it.createdAtSec) > 1.45f }
+                sparkles.removeAll { (timeSec - it.createdAtSec) > 0.55f }
+                pellets.removeAll { (timeSec - it.createdAtSec) > 18f }
             }
         }
     }
@@ -109,34 +193,85 @@ fun KoiPondCanvas(
         modifier = modifier
             .fillMaxSize()
             .onSizeChanged { canvasSize = it }
-            .pointerInput(fishList, canvasSize, virtualHeight) {
+            // Tap: tap fish to inspect, tap lily pad to wobble, tap water to drop koi food pellet + ripple!
+            .pointerInput(fishList, canvasSize, virtualHeight, harmonyStats.lilyPadCount) {
                 detectTapGestures { tapOffset ->
                     if (canvasSize.width <= 0 || canvasSize.height <= 0) return@detectTapGestures
                     val vx = (tapOffset.x / canvasSize.width) * VIRTUAL_WIDTH
                     val vy = (tapOffset.y / canvasSize.height) * virtualHeight
 
-                    ripples.add(ActiveRipple(vx = vx, vy = vy, createdAtSec = timeSec))
-
-                    val hit = fishList.firstOrNull { fish ->
+                    val hitFish = fishList.firstOrNull { fish ->
                         val p = physicsMap[fish.config.metric] ?: return@firstOrNull false
-                        p.spine.any { pt -> hypot(vx - pt.x, vy - pt.y) <= 10.5f }
+                        p.spine.any { pt -> hypot(vx - pt.x, vy - pt.y) <= 9.5f }
                     }
-                    if (hit != null) {
-                        onFishTapped(hit.config.metric)
+
+                    if (hitFish != null) {
+                        ripples.add(
+                            ActiveRipple(
+                                vx = vx,
+                                vy = vy,
+                                createdAtSec = timeSec,
+                                intensity = 0.85f,
+                                rgb = hitFish.config.primaryColorArgb.toInt()
+                            )
+                        )
+                        onFishTapped(hitFish.config.metric)
                     } else {
-                        // Gentle curiosity turn toward tap ripple for awake koi
-                        fishList.forEach { fish ->
-                            if (fish.vitalState == FishVitalState.SWIMMING || fish.vitalState == FishVitalState.THRIVING) {
-                                val p = physicsMap[fish.config.metric] ?: return@forEach
-                                val dist = hypot(vx - p.x, vy - p.y)
-                                if (dist in 6f..45f) {
-                                    val desired = atan2((vy - p.y).toDouble(), (vx - p.x).toDouble()).toFloat()
-                                    p.headingRad = lerpAngle(p.headingRad, desired, 0.35f)
-                                }
-                            }
-                        }
+                        ripples.add(
+                            ActiveRipple(
+                                vx = vx,
+                                vy = vy,
+                                createdAtSec = timeSec,
+                                intensity = 1.15f,
+                                rgb = 0xFF9C91C9.toInt()
+                            )
+                        )
+                        triggerLilyPadCheck(vx, vy, virtualHeight)
+
+                        // Drop a floating golden koi food pellet (max 6 at once)
+                        if (pellets.size >= 6) pellets.removeAt(0)
+                        pellets.add(ActivePellet(vx = vx, vy = vy, createdAtSec = timeSec))
+                        spawnSplashSparkles(vx, vy, 0xFFF4C97A.toInt(), count = 4)
                     }
                 }
+            }
+            // Drag: swirl your finger across the pond for a shimmering ripple trail & playful koi school follow!
+            .pointerInput(canvasSize, virtualHeight, harmonyStats.lilyPadCount) {
+                detectDragGestures(
+                    onDragStart = { offset ->
+                        if (canvasSize.width > 0 && canvasSize.height > 0) {
+                            val vx = (offset.x / canvasSize.width) * VIRTUAL_WIDTH
+                            val vy = (offset.y / canvasSize.height) * virtualHeight
+                            fingerSwirlPos = SpinePoint(vx, vy)
+                            ripples.add(
+                                ActiveRipple(vx = vx, vy = vy, createdAtSec = timeSec, intensity = 0.7f)
+                            )
+                            lastDragRippleSec = timeSec
+                        }
+                    },
+                    onDrag = { change, _ ->
+                        if (canvasSize.width > 0 && canvasSize.height > 0) {
+                            val vx = (change.position.x / canvasSize.width) * VIRTUAL_WIDTH
+                            val vy = (change.position.y / canvasSize.height) * virtualHeight
+                            fingerSwirlPos = SpinePoint(vx, vy)
+                            triggerLilyPadCheck(vx, vy, virtualHeight)
+                            if (timeSec - lastDragRippleSec >= 0.09f) {
+                                ripples.add(
+                                    ActiveRipple(
+                                        vx = vx,
+                                        vy = vy,
+                                        createdAtSec = timeSec,
+                                        intensity = 0.62f,
+                                        rgb = 0xFF8379AB.toInt()
+                                    )
+                                )
+                                lastDragRippleSec = timeSec
+                            }
+                        }
+                    },
+                    onDragEnd = { fingerSwirlPos = null },
+                    onDragCancel = { fingerSwirlPos = null }
+                )
             }
     ) {
         Canvas(modifier = Modifier.fillMaxSize()) {
@@ -152,7 +287,28 @@ fun KoiPondCanvas(
             }
 
             val pixelRipples = ripples.map { r ->
-                PixelRipple(x = r.vx, y = r.vy, ageSec = (t - r.createdAtSec).coerceAtLeast(0f))
+                PixelRipple(
+                    x = r.vx,
+                    y = r.vy,
+                    ageSec = (t - r.createdAtSec).coerceAtLeast(0f),
+                    intensity = r.intensity,
+                    rgb = r.rgb
+                )
+            }
+
+            val pixelPellets = pellets.map { p ->
+                PixelPellet(x = p.vx, y = p.vy, ageSec = (t - p.createdAtSec).coerceAtLeast(0f))
+            }
+
+            val pixelSparkles = sparkles.map { s ->
+                PixelSparkle(
+                    x = s.vx,
+                    y = s.vy,
+                    vx = s.dvx,
+                    vy = s.dvy,
+                    ageSec = (t - s.createdAtSec).coerceAtLeast(0f),
+                    rgb = s.rgb
+                )
             }
 
             PixelPondRenderer.render(
@@ -161,6 +317,9 @@ fun KoiPondCanvas(
                 harmonyStats = harmonyStats,
                 showLilyPads = settings.showLilyPads,
                 ripples = pixelRipples,
+                pellets = pixelPellets,
+                sparkles = pixelSparkles,
+                lilyPadWobbles = lilyPadWobbles,
                 timeSec = t
             )
 
@@ -189,10 +348,13 @@ fun KoiPondCanvas(
 private fun updateTopDownPhysics(
     fishList: List<FishSnapshot>,
     physicsMap: MutableMap<HealthMetricType, TopDownFishPhysics>,
+    pellets: MutableList<ActivePellet>,
+    fingerSwirl: SpinePoint?,
     vw: Float,
     vh: Float,
     dt: Float,
-    timeSec: Float
+    timeSec: Float,
+    onPelletEaten: (ActivePellet, Int) -> Unit
 ) {
     val marginX = 11f
     val topSafe = vh * 0.14f
@@ -223,52 +385,84 @@ private fun updateTopDownPhysics(
                 y = sy,
                 headingRad = angle,
                 turnRate = 0f,
+                boostSec = 0f,
                 phaseOffset = seed,
                 spine = spine
             )
         }
 
+        if (state.boostSec > 0f) {
+            state.boostSec = (state.boostSec - dt).coerceAtLeast(0f)
+        }
+
         when (fish.vitalState) {
             FishVitalState.DEAD -> {
-                // Float gently up toward top of pond & drift motionless
                 val targetY = topSafe + 4f + (index % 2) * 5f
                 state.y += (targetY - state.y) * (dt * 1.8f)
                 state.x += sin(timeSec * 0.4f + state.phaseOffset) * 0.6f * dt
             }
             FishVitalState.SLEEPING -> {
-                // Rest calmly near the bottom of the pond with ultra-gentle breathing drift
                 val targetY = bottomSafe - 6f - (index % 2) * 5f
                 state.y += (targetY - state.y) * (dt * 1.5f)
                 state.x += cos(state.headingRad) * 0.8f * dt
                 state.headingRad += sin(timeSec * 0.5f + state.phaseOffset) * 0.15f * dt
             }
             FishVitalState.THRIVING, FishVitalState.SWIMMING -> {
-                val speed = if (fish.vitalState == FishVitalState.THRIVING) {
+                val baseSpeed = if (fish.vitalState == FishVitalState.THRIVING) {
                     11.5f + (index % 3) * 1.6f
                 } else {
-                    8.2f + (index % 3) * 1.3f
+                    8.4f + (index % 3) * 1.3f
                 }
 
-                // Smooth organic S-curve meandering
-                val desiredTurn = sin(timeSec * 0.75f + state.phaseOffset) * 0.85f +
-                    cos(timeSec * 0.37f + state.phaseOffset * 1.7f) * 0.45f
-                state.turnRate += (desiredTurn - state.turnRate) * dt * 2.0f
-                state.headingRad += state.turnRate * dt
+                // 1. Check for nearest dropped food pellet -> koi eagerly swim to chomp it!
+                val nearestPellet = pellets.minByOrNull { p -> hypot(p.vx - state.x, p.vy - state.y) }
+                val pelletDist = nearestPellet?.let { hypot(it.vx - state.x, it.vy - state.y) } ?: Float.MAX_VALUE
 
-                // Soft gentle steering away from pond edges (never abrupt bouncing!)
+                var activeSpeed = baseSpeed
+                if (nearestPellet != null && pelletDist < 62f) {
+                    val targetAngle = atan2((nearestPellet.vy - state.y).toDouble(), (nearestPellet.vx - state.x).toDouble()).toFloat()
+                    state.headingRad = lerpAngle(state.headingRad, targetAngle, (dt * 5.2f).coerceAtMost(0.45f))
+                    activeSpeed = baseSpeed * 1.65f
+
+                    if (pelletDist <= 4.8f) {
+                        pellets.remove(nearestPellet)
+                        state.boostSec = 1.1f
+                        onPelletEaten(nearestPellet, fish.config.primaryColorArgb.toInt())
+                    }
+                } else if (fingerSwirl != null) {
+                    // 2. Playfully follow / swirl around user's dragging finger!
+                    val dist = hypot(fingerSwirl.x - state.x, fingerSwirl.y - state.y)
+                    if (dist in 5f..60f) {
+                        val toFinger = atan2((fingerSwirl.y - state.y).toDouble(), (fingerSwirl.x - state.x).toDouble()).toFloat()
+                        state.headingRad = lerpAngle(state.headingRad, toFinger, (dt * 3.8f).coerceAtMost(0.35f))
+                        activeSpeed = baseSpeed * 1.35f
+                    }
+                } else {
+                    // 3. Peaceful organic S-curve meandering
+                    val desiredTurn = sin(timeSec * 0.75f + state.phaseOffset) * 0.85f +
+                        cos(timeSec * 0.37f + state.phaseOffset * 1.7f) * 0.45f
+                    state.turnRate += (desiredTurn - state.turnRate) * dt * 2.0f
+                    state.headingRad += state.turnRate * dt
+                }
+
+                if (state.boostSec > 0f) {
+                    activeSpeed *= 1.35f
+                }
+
+                // Soft gentle steering away from pond edges
                 val centerAngle = atan2((vh * 0.46f - state.y).toDouble(), (vw * 0.5f - state.x).toDouble()).toFloat()
                 val nearEdge = state.x < marginX + 5f || state.x > vw - marginX - 5f ||
                     state.y < topSafe + 5f || state.y > bottomSafe - 5f
                 if (nearEdge) {
-                    state.headingRad = lerpAngle(state.headingRad, centerAngle, (dt * 2.4f).coerceAtMost(0.35f))
+                    state.headingRad = lerpAngle(state.headingRad, centerAngle, (dt * 2.5f).coerceAtMost(0.38f))
                 }
 
-                state.x = (state.x + cos(state.headingRad) * speed * dt).coerceIn(marginX, vw - marginX)
-                state.y = (state.y + sin(state.headingRad) * speed * dt).coerceIn(topSafe, bottomSafe)
+                state.x = (state.x + cos(state.headingRad) * activeSpeed * dt).coerceIn(marginX, vw - marginX)
+                state.y = (state.y + sin(state.headingRad) * activeSpeed * dt).coerceIn(topSafe, bottomSafe)
             }
         }
 
-        // Update trailing 7-node spine kinematics (follow-the-leader constraints for natural koi curves!)
+        // Update trailing 7-node spine kinematics
         state.spine[0] = SpinePoint(state.x, state.y)
         for (i in 1 until state.spine.size) {
             val prev = state.spine[i - 1]
@@ -276,9 +470,10 @@ private fun updateTopDownPhysics(
             val dx = cur.x - prev.x
             val dy = cur.y - prev.y
             val dist = hypot(dx, dy).coerceAtLeast(0.001f)
-            val nx = prev.x + (dx / dist) * segSpacing
-            val ny = prev.y + (dy / dist) * segSpacing
-            state.spine[i] = SpinePoint(nx, ny)
+            state.spine[i] = SpinePoint(
+                prev.x + (dx / dist) * segSpacing,
+                prev.y + (dy / dist) * segSpacing
+            )
         }
     }
 }

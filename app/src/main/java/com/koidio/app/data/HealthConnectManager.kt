@@ -11,6 +11,7 @@ import androidx.health.connect.client.records.NutritionRecord
 import androidx.health.connect.client.records.SleepSessionRecord
 import androidx.health.connect.client.records.StepsRecord
 import androidx.health.connect.client.request.AggregateRequest
+import androidx.health.connect.client.request.ReadRecordsRequest
 import androidx.health.connect.client.time.TimeRangeFilter
 import com.koidio.app.model.DailyMetricsRecord
 import com.koidio.app.model.HealthMetricType
@@ -129,13 +130,17 @@ class HealthConnectManager(private val context: Context) {
             response[ActiveCaloriesBurnedRecord.ACTIVE_CALORIES_TOTAL]?.inKilocalories ?: 0.0
         }.getOrDefault(0.0)
 
-        // Sleep Duration (hours)
+        // Sleep Duration (hours): combines overnight sleep (starting previous evening) + all daytime naps
         values[HealthMetricType.SLEEP] = runCatching {
-            val response = client.aggregate(
-                AggregateRequest(setOf(SleepSessionRecord.SLEEP_DURATION_TOTAL), timeRange)
+            val sleepLookbackStart = date.minusDays(1).atTime(15, 0).atZone(zone).toInstant()
+            val sleepResponse = client.readRecords(
+                ReadRecordsRequest(
+                    recordType = SleepSessionRecord::class,
+                    timeRangeFilter = TimeRangeFilter.between(sleepLookbackStart, endInstant)
+                )
             )
-            val duration = response[SleepSessionRecord.SLEEP_DURATION_TOTAL]
-            if (duration != null) duration.toMinutes() / 60.0 else 0.0
+            val intervals = sleepResponse.records.map { SleepInterval(it.startTime, it.endTime) }
+            SleepSessionAggregator.totalSleepHoursForDate(intervals, date, zone)
         }.getOrDefault(0.0)
 
         // Exercise Duration (minutes)

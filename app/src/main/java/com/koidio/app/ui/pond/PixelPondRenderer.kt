@@ -18,16 +18,33 @@ data class PixelFishPlacement(
 data class PixelRipple(
     val x: Float,
     val y: Float,
+    val ageSec: Float,
+    val intensity: Float = 1.0f,
+    val rgb: Int = 0xFF7B709E.toInt()
+)
+
+data class PixelPellet(
+    val x: Float,
+    val y: Float,
     val ageSec: Float
+)
+
+data class PixelSparkle(
+    val x: Float,
+    val y: Float,
+    val vx: Float,
+    val vy: Float,
+    val ageSec: Float,
+    val rgb: Int
 )
 
 /**
  * Pure-Kotlin top-down minimalist chunky pixel-art Zen Koi Pond renderer.
- * Inspired directly by dark moody plum-charcoal minimal pixel ponds:
- * - Deep tranquil dark water (#201D28) with subtle organic depth & gentle tap ripples
- * - Chunky crisp top-down articulated koi curving freely around the pond
- * - Minimalist sage-green pixel lily pads with subtle radial veins & diagonal notch
- * - Zero visual clutter so every fish's color, thriving glow, sleeping rest, or red X death pops!
+ * Interactive features:
+ * - Multi-ring luminous pixel ripples + splash droplets on tap & finger-drag swirls
+ * - Floating golden koi food pellets dropped on tap that koi chase and chomp
+ * - Celebratory pixel sparkle bursts on chomp
+ * - Interactive bobbing/wobbling sage-green pixel lily pads
  */
 object PixelPondRenderer {
 
@@ -40,7 +57,14 @@ object PixelPondRenderer {
     private const val PAD_HIGHLIGHT = 0xFF819E70.toInt()
     private const val PAD_SHADOW = 0xFF14111B.toInt()
 
-    private const val RIPPLE_COLOR = 0xFF524B68.toInt()
+    private const val PELLET_CORE = 0xFFF4C97A.toInt()
+    private const val PELLET_RIM = 0xFFB88346.toInt()
+
+    fun lilyPadSpecs(width: Int, height: Int): List<Triple<Float, Float, Int>> = listOf(
+        Triple(width * 0.72f, height * 0.42f, 9),
+        Triple(width * 0.22f, height * 0.25f, 7),
+        Triple(width * 0.76f, height * 0.70f, 6)
+    )
 
     fun render(
         buffer: PixelBuffer,
@@ -48,15 +72,15 @@ object PixelPondRenderer {
         harmonyStats: PondHarmonyStats,
         showLilyPads: Boolean,
         ripples: List<PixelRipple>,
+        pellets: List<PixelPellet> = emptyList(),
+        sparkles: List<PixelSparkle> = emptyList(),
+        lilyPadWobbles: FloatArray = FloatArray(3),
         timeSec: Float
     ) {
-        val w = buffer.width
-        val h = buffer.height
-
-        // 1. Calm dark moody plum-charcoal water background with whisper-soft depth
+        // 1. Calm dark moody plum-charcoal water background with subtle depth
         drawMinimalDarkWater(buffer, timeSec)
 
-        // 2. Subtle expanding pixel tap ripples
+        // 2. Multi-ring luminous pixel ripples (tap, drag trail, chomp, lily pad bob)
         drawRipples(buffer, ripples)
 
         // 3. Sleeping Koi first (resting quietly deeper in the pond)
@@ -74,17 +98,23 @@ object PixelPondRenderer {
             }
         }
 
-        // 5. Minimalist chunky pixel sage-green lily pad(s) floating on the surface
+        // 5. Floating golden pixel koi food pellets (with subtle bobbing water ring)
+        drawFoodPellets(buffer, pellets, timeSec)
+
+        // 6. Interactive bobbing sage-green pixel lily pad(s)
         if (showLilyPads) {
-            drawMinimalLilyPads(buffer, harmonyStats.lilyPadCount, timeSec)
+            drawMinimalLilyPads(buffer, harmonyStats.lilyPadCount, lilyPadWobbles, timeSec)
         }
 
-        // 6. Dead Koi drawn on top (floating near top surface with red pixel X eyes)
+        // 7. Dead Koi drawn on top (floating near top surface with red pixel X eyes)
         for (p in fishPlacements) {
             if (p.snapshot.vitalState == FishVitalState.DEAD) {
                 PixelKoiSprites.drawTopDownKoi(buffer, p.snapshot, p.spine, timeSec, p.phaseOffset)
             }
         }
+
+        // 8. Celebratory chomp / splash pixel sparkles on top
+        drawSparkles(buffer, sparkles)
     }
 
     private fun drawMinimalDarkWater(buffer: PixelBuffer, timeSec: Float) {
@@ -102,7 +132,6 @@ object PixelPondRenderer {
             }
         }
 
-        // Ultra-subtle dark organic underwater current drift (barely perceptible calm life)
         for (i in 0..2) {
             val ox = w * (0.28f + i * 0.24f) + sin(timeSec * 0.25f + i * 2.1f) * 8f
             val oy = h * (0.26f + i * 0.24f) + cos(timeSec * 0.20f + i * 1.6f) * 9f
@@ -122,25 +151,56 @@ object PixelPondRenderer {
         }
     }
 
-    private fun drawMinimalLilyPads(buffer: PixelBuffer, count: Int, timeSec: Float) {
-        val w = buffer.width
-        val h = buffer.height
-        // Calm, balanced minimalist placement (1 primary lily pad like the reference, up to 3 as pond thrives)
-        val specs = listOf(
-            Triple(w * 0.72f, h * 0.42f, 9),
-            Triple(w * 0.22f, h * 0.25f, 7),
-            Triple(w * 0.76f, h * 0.70f, 6)
-        )
+    private fun drawFoodPellets(buffer: PixelBuffer, pellets: List<PixelPellet>, timeSec: Float) {
+        for (pellet in pellets) {
+            val bobX = (pellet.x + sin(timeSec * 3.0f + pellet.x) * 0.45f).roundToInt()
+            val bobY = (pellet.y + cos(timeSec * 2.6f + pellet.y) * 0.45f).roundToInt()
+            // Subtle floating halo pixel ring
+            val pulse = ((timeSec * 2.2f + pellet.x).toInt() and 1)
+            val ringA = if (pulse == 0) 70 else 40
+            buffer.blendPixel(bobX - 2, bobY, 0xFF7B709E.toInt(), ringA)
+            buffer.blendPixel(bobX + 2, bobY, 0xFF7B709E.toInt(), ringA)
+            buffer.blendPixel(bobX, bobY - 2, 0xFF7B709E.toInt(), ringA)
+            buffer.blendPixel(bobX, bobY + 2, 0xFF7B709E.toInt(), ringA)
+
+            // Cute 2x2 golden koi food pellet
+            buffer.setPixel(bobX, bobY, PELLET_CORE)
+            buffer.setPixel(bobX + 1, bobY, PELLET_RIM)
+            buffer.setPixel(bobX, bobY + 1, PELLET_RIM)
+            buffer.blendPixel(bobX + 1, bobY + 1, 0xFF14111B.toInt(), 95)
+        }
+    }
+
+    private fun drawSparkles(buffer: PixelBuffer, sparkles: List<PixelSparkle>) {
+        for (sp in sparkles) {
+            val progress = (sp.ageSec / 0.55f).coerceIn(0f, 1f)
+            val alpha = ((1f - progress) * 235f).roundToInt().coerceIn(0, 235)
+            if (alpha <= 6) continue
+            val px = (sp.x + sp.vx * sp.ageSec).roundToInt()
+            val py = (sp.y + sp.vy * sp.ageSec).roundToInt()
+            buffer.blendPixel(px, py, sp.rgb, alpha)
+        }
+    }
+
+    private fun drawMinimalLilyPads(
+        buffer: PixelBuffer,
+        count: Int,
+        wobbles: FloatArray,
+        timeSec: Float
+    ) {
+        val specs = lilyPadSpecs(buffer.width, buffer.height)
         val active = count.coerceIn(1, specs.size)
 
         for (i in 0 until active) {
             val (bx, by, radius) = specs[i]
-            val cx = (bx + sin(timeSec * 0.35f + i * 2.0f) * 1.1f).roundToInt()
-            val cy = (by + cos(timeSec * 0.28f + i * 1.5f) * 0.9f).roundToInt()
+            val wobble = wobbles.getOrElse(i) { 0f }
+            val wobbleOffset = sin(timeSec * 18f) * wobble * 1.8f
+            val cx = (bx + sin(timeSec * 0.35f + i * 2.0f) * 1.1f + wobbleOffset).roundToInt()
+            val cy = (by + cos(timeSec * 0.28f + i * 1.5f) * 0.9f + wobbleOffset * 0.5f).roundToInt()
             val notchAngle = when (i) {
-                0 -> 0.78f  // Diagonal bottom-right notch matching reference screenshot!
-                1 -> -2.25f
-                else -> 2.40f
+                0 -> 0.78f + wobble * 0.18f
+                1 -> -2.25f - wobble * 0.18f
+                else -> 2.40f + wobble * 0.18f
             }
             drawSingleMinimalLilyPad(buffer, cx, cy, radius, notchAngle)
         }
@@ -156,7 +216,6 @@ object PixelPondRenderer {
         val rEff = radius - 0.35f
         val r2 = rEff * rEff
 
-        // Soft shadow offset 1px below-right
         for (dy in -radius..radius) {
             for (dx in -radius..radius) {
                 if (dx * dx + dy * dy <= r2) {
@@ -165,7 +224,6 @@ object PixelPondRenderer {
             }
         }
 
-        // Crisp chunky sage-green pad with diagonal slit notch and subtle veins
         for (dy in -radius..radius) {
             for (dx in -radius..radius) {
                 val dist2 = (dx * dx + dy * dy).toFloat()
@@ -173,10 +231,8 @@ object PixelPondRenderer {
 
                 val angle = atan2(dy.toDouble(), dx.toDouble()).toFloat()
                 val angleDiff = kotlin.math.abs(wrapAngle(angle - notchAngle))
-                // Clean razor-crisp diagonal V-notch cut (matches reference screenshot)
                 if (dist2 > 1.5f && angleDiff < 0.14f) continue
 
-                // Subtle darker radial vein lines
                 val isVein = dist2 > 4f && dist2 < r2 * 0.70f && (
                     kotlin.math.abs(wrapAngle(angle - (notchAngle + 1.55f))) < 0.09f ||
                         kotlin.math.abs(wrapAngle(angle - (notchAngle - 1.65f))) < 0.09f ||
@@ -203,22 +259,52 @@ object PixelPondRenderer {
 
     private fun drawRipples(buffer: PixelBuffer, ripples: List<PixelRipple>) {
         for (r in ripples) {
-            val progress = (r.ageSec / 1.3f).coerceIn(0f, 1f)
-            val rad = (2 + progress * 15f).roundToInt()
-            val alpha = ((1f - progress) * 150f).roundToInt()
-            if (rad <= 0 || alpha <= 4) continue
-            val steps = (rad * 7).coerceAtLeast(24)
-            var prevX = Int.MIN_VALUE
-            var prevY = Int.MIN_VALUE
-            for (i in 0 until steps) {
-                val theta = (i.toDouble() / steps) * (2.0 * Math.PI)
-                val px = r.x.roundToInt() + (cos(theta) * rad).roundToInt()
-                val py = r.y.roundToInt() + (sin(theta) * rad).roundToInt()
-                if (px != prevX || py != prevY) {
-                    buffer.blendPixel(px, py, RIPPLE_COLOR, alpha)
-                    prevX = px
-                    prevY = py
-                }
+            val duration = 1.45f
+            val progress = (r.ageSec / duration).coerceIn(0f, 1f)
+            val maxRad = 18f * r.intensity
+            val rad1 = (1.5f + progress * maxRad).roundToInt()
+            val alpha1 = ((1f - progress) * (1f - progress * 0.4f) * 195f * r.intensity).roundToInt()
+            drawPixelRing(buffer, r.x.roundToInt(), r.y.roundToInt(), rad1, r.rgb, alpha1)
+
+            // Delayed inner echo ring for rich layered ripple feel!
+            if (progress > 0.16f) {
+                val p2 = ((progress - 0.16f) / 0.84f).coerceIn(0f, 1f)
+                val rad2 = (1.0f + p2 * (maxRad * 0.68f)).roundToInt()
+                val alpha2 = ((1f - p2) * 135f * r.intensity).roundToInt()
+                val innerCol = PixelBuffer.lerpColor(r.rgb, 0xFFFFFFFF.toInt(), 0.25f)
+                drawPixelRing(buffer, r.x.roundToInt(), r.y.roundToInt(), rad2, innerCol, alpha2)
+            }
+
+            // Crisp impact glint at center on fresh splash
+            if (progress < 0.18f && r.intensity >= 0.8f) {
+                val glintA = ((1f - progress / 0.18f) * 210f).roundToInt()
+                val gx = r.x.roundToInt()
+                val gy = r.y.roundToInt()
+                buffer.blendPixel(gx, gy, 0xFFFFFFFF.toInt(), glintA)
+            }
+        }
+    }
+
+    private fun drawPixelRing(
+        buffer: PixelBuffer,
+        cx: Int,
+        cy: Int,
+        rad: Int,
+        rgb: Int,
+        alpha: Int
+    ) {
+        if (rad <= 0 || alpha <= 5) return
+        val steps = (rad * 7).coerceAtLeast(24)
+        var prevX = Int.MIN_VALUE
+        var prevY = Int.MIN_VALUE
+        for (i in 0 until steps) {
+            val theta = (i.toDouble() / steps) * (2.0 * Math.PI)
+            val px = cx + (cos(theta) * rad).roundToInt()
+            val py = cy + (sin(theta) * rad).roundToInt()
+            if (px != prevX || py != prevY) {
+                buffer.blendPixel(px, py, rgb, alpha)
+                prevX = px
+                prevY = py
             }
         }
     }
